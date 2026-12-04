@@ -1,0 +1,1002 @@
+-- SINISTER AIM
+-- LocalScript -> StarterPlayer > StarterPlayerScripts
+-- Aim assist (cabeça) + ESP + GUI arrastável preto e branco
+-- Para uso no SEU jogo (testes / mecânicas próprias).
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+local OWNER_ID = 11424445576 -- criador (https://www.roblox.com/pt/users/11424445576/profile)
+
+local Settings = {
+	Aimbot = false,
+	ESP = false,
+	TeamCheck = true,
+	WallCheck = true,
+	Stream = false, -- Stream Mode: esconde nick/ID e deixa o avatar preto
+	ShowFov = true, -- mostra o círculo na tela (o FOV funciona mesmo invisível)
+	FOV = 150,      -- raio em pixels ao redor do centro da tela
+	Smooth = 0.08,  -- menor = mais suave e mais fácil de mover a câmera; 1 = trava na hora
+}
+
+---------------------------------------------------------------------
+-- UTILIDADES
+---------------------------------------------------------------------
+local function isValidTarget(plr)
+	if plr == player then return false end
+	if Settings.TeamCheck and plr.Team ~= nil and plr.Team == player.Team then return false end
+	local char = plr.Character
+	if not char then return false end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local head = char:FindFirstChild("Head")
+	return hum ~= nil and hum.Health > 0 and head ~= nil
+end
+
+local function isVisible(head)
+	if not Settings.WallCheck then return true end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { player.Character, head.Parent }
+	local origin = camera.CFrame.Position
+	local result = workspace:Raycast(origin, head.Position - origin, params)
+	return result == nil
+end
+
+local function getClosestHead()
+	local mousePos = camera.ViewportSize / 2 -- centro da tela
+	local best, bestDist = nil, Settings.FOV
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if isValidTarget(plr) then
+			local head = plr.Character.Head
+			local pos, onScreen = camera:WorldToViewportPoint(head.Position)
+			if onScreen then
+				local dist = (Vector2.new(pos.X, pos.Y) - mousePos).Magnitude
+				if dist < bestDist and isVisible(head) then
+					best, bestDist = head, dist
+				end
+			end
+		end
+	end
+	return best
+end
+
+---------------------------------------------------------------------
+-- AIMBOT automático: quando o centro da tela passa perto de um
+-- inimigo visível (fora do seu time e sem parede), puxa para a cabeça.
+---------------------------------------------------------------------
+-- A cada frame o script de câmera do Roblox aplica o SEU movimento primeiro;
+-- depois a câmera é puxada só uma fração do caminho até a cabeça. Por isso
+-- você continua podendo mover a câmera enquanto ela vai para o alvo.
+RunService:BindToRenderStep("SinisterAim", Enum.RenderPriority.Camera.Value + 1, function(dt)
+	if not Settings.Aimbot then return end
+	local head = getClosestHead()
+	if head then
+		local goal = CFrame.lookAt(camera.CFrame.Position, head.Position)
+		-- mesma suavidade em qualquer FPS
+		local alpha = 1 - (1 - Settings.Smooth) ^ (dt * 60)
+		camera.CFrame = camera.CFrame:Lerp(goal, alpha)
+	end
+end)
+
+---------------------------------------------------------------------
+-- ESP (Highlight enxerga através de paredes)
+---------------------------------------------------------------------
+local function applyESP(plr)
+	if plr == player then return end
+	local function onChar(char)
+		local old = char:FindFirstChild("ESP_Highlight")
+		if old then old:Destroy() end
+		local hl = Instance.new("Highlight")
+		hl.Name = "ESP_Highlight"
+		hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		hl.FillColor = Color3.new(1, 1, 1)
+		hl.FillTransparency = 0.6
+		hl.OutlineColor = Color3.new(1, 1, 1)
+		hl.Enabled = Settings.ESP
+		hl.Parent = char
+	end
+	plr.CharacterAdded:Connect(onChar)
+	if plr.Character then onChar(plr.Character) end
+end
+
+for _, plr in ipairs(Players:GetPlayers()) do applyESP(plr) end
+Players.PlayerAdded:Connect(applyESP)
+
+local function refreshESP()
+	for _, plr in ipairs(Players:GetPlayers()) do
+		local hl = plr.Character and plr.Character:FindFirstChild("ESP_Highlight")
+		if hl then hl.Enabled = Settings.ESP end
+	end
+end
+
+---------------------------------------------------------------------
+-- GUI
+---------------------------------------------------------------------
+local gui = Instance.new("ScreenGui")
+gui.Name = "SinisterAim"
+gui.Enabled = false -- só aparece depois da tela de carregamento
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = player:WaitForChild("PlayerGui")
+
+-- Borda que alterna entre preto e branco (gradiente girando).
+-- Todas as bordas giram juntas num único loop.
+local gradients = {}
+local function addBorder(parent, thickness, mode)
+	local s = Instance.new("UIStroke")
+	s.Thickness = thickness
+	s.Color = Color3.new(1, 1, 1)
+	s.ApplyStrokeMode = mode or Enum.ApplyStrokeMode.Border
+	s.Parent = parent
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.new(0, 0, 0)),
+		ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
+		ColorSequenceKeypoint.new(1, Color3.new(0, 0, 0)),
+	})
+	g.Parent = s
+	table.insert(gradients, g)
+	return s
+end
+RunService.RenderStepped:Connect(function(dt)
+	for _, g in ipairs(gradients) do
+		g.Rotation = (g.Rotation + 120 * dt) % 360
+	end
+end)
+
+-- HUD pequeno no canto superior esquerdo: hora | FPS | ms
+local clock = Instance.new("TextLabel")
+clock.Name = "StatsHud"
+clock.AnchorPoint = Vector2.new(0, 0)
+clock.Position = UDim2.new(0, 8, 0, 8)
+clock.Size = UDim2.fromOffset(170, 20)
+clock.BackgroundColor3 = Color3.new(0, 0, 0)
+clock.Font = Enum.Font.GothamMedium
+clock.TextSize = 11
+clock.TextColor3 = Color3.new(1, 1, 1)
+clock.Text = os.date("%H:%M:%S") .. "  |  -- FPS  |  -- ms"
+clock.Parent = gui
+Instance.new("UICorner", clock).CornerRadius = UDim.new(0, 6)
+addBorder(clock, 1)
+
+-- Círculo de FOV (aparece quando o Aimbot está ligado).
+-- ScreenGui própria com IgnoreGuiInset para o centro ser o mesmo da câmera.
+local fovGui = Instance.new("ScreenGui")
+fovGui.Name = "AimAssistFov"
+fovGui.ResetOnSpawn = false
+fovGui.IgnoreGuiInset = true
+fovGui.DisplayOrder = -1
+fovGui.Parent = player:WaitForChild("PlayerGui")
+
+local fovCircle = Instance.new("Frame")
+fovCircle.Name = "FovCircle"
+fovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
+fovCircle.Position = UDim2.fromScale(0.5, 0.5)
+fovCircle.BackgroundTransparency = 1
+fovCircle.Parent = fovGui
+Instance.new("UICorner", fovCircle).CornerRadius = UDim.new(1, 0)
+addBorder(fovCircle, 2)
+
+local function refreshFov()
+	fovCircle.Size = UDim2.fromOffset(Settings.FOV * 2, Settings.FOV * 2)
+	fovCircle.Visible = Settings.Aimbot and Settings.ShowFov
+end
+refreshFov()
+
+-- Botão do canto da tela (☯️)
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Name = "ToggleMenu"
+toggleBtn.AnchorPoint = Vector2.new(1, 0)
+toggleBtn.Position = UDim2.new(1, -12, 0, 12) -- canto superior direito
+toggleBtn.Size = UDim2.fromOffset(58, 58)
+toggleBtn.BackgroundColor3 = Color3.new(0, 0, 0)
+toggleBtn.Text = "\u{262F}\u{FE0F}" -- ☯️ (forma emoji)
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextSize = 38
+toggleBtn.TextColor3 = Color3.new(1, 1, 1)
+toggleBtn.AutoButtonColor = false
+toggleBtn.Parent = gui
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 18) -- squircle
+addBorder(toggleBtn, 2.5) -- borda que alterna entre preto e branco
+
+-- Janela principal
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.fromOffset(340, 398)
+main.Position = UDim2.new(0.5, -162, 0.5, -189) -- centralizada já considerando a escala 0.95
+main.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+main.Visible = false
+main.Parent = gui
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
+addBorder(main, 3)
+local mainScale = Instance.new("UIScale") -- deixa a GUI um pouco menor
+mainScale.Scale = 0.95
+mainScale.Parent = main
+
+local lastPos = main.Position -- posição "aberta" (atualizada ao arrastar)
+
+-- Barra de título (área de arrastar)
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 40)
+title.BackgroundTransparency = 1
+title.Text = "\u{1F90D} Sinister Aim \u{1F5A4}" -- 🤍 Sinister Aim 🖤
+title.Font = Enum.Font.GothamBold
+title.TextSize = 18
+title.TextColor3 = Color3.new(1, 1, 1)
+title.Parent = main
+
+local dragging, dragStart, startPos
+title.Active = true
+title.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = main.Position
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then dragging = false end
+		end)
+	end
+end)
+UIS.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		main.Position = UDim2.new(
+			startPos.X.Scale, startPos.X.Offset + delta.X,
+			startPos.Y.Scale, startPos.Y.Offset + delta.Y
+		)
+		lastPos = main.Position
+	end
+end)
+
+-- Lista de opções
+local list = Instance.new("Frame")
+list.Position = UDim2.fromOffset(12, 48)
+list.Size = UDim2.new(1, -24, 0, 274)
+list.BackgroundTransparency = 1
+list.Parent = main
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0, 8)
+layout.Parent = list
+
+local function makeToggle(text, key, callback)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 0, 38)
+	btn.AutoButtonColor = false
+	btn.Font = Enum.Font.GothamMedium
+	btn.TextSize = 15
+	btn.Parent = list
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+	local s = Instance.new("UIStroke")
+	s.Color = Color3.new(1, 1, 1)
+	s.Thickness = 1.5
+	s.Parent = btn
+
+	local function render()
+		local on = Settings[key]
+		btn.Text = text .. ":  " .. (on and "ON" or "OFF")
+		btn.BackgroundColor3 = on and Color3.new(1, 1, 1) or Color3.new(0, 0, 0)
+		btn.TextColor3 = on and Color3.new(0, 0, 0) or Color3.new(1, 1, 1)
+	end
+	render()
+	btn.MouseButton1Click:Connect(function()
+		Settings[key] = not Settings[key]
+		render()
+		if callback then callback() end
+	end)
+end
+
+makeToggle("Aimbot", "Aimbot", refreshFov)
+makeToggle("ESP", "ESP", refreshESP)
+makeToggle("Team Check", "TeamCheck")
+makeToggle("Wall Check", "WallCheck")
+makeToggle("Mostrar círculo", "ShowFov", refreshFov)
+
+-- Slider do tamanho do FOV (raio em pixels)
+local FOV_MIN, FOV_MAX = 50, 500
+
+local sliderRow = Instance.new("Frame")
+sliderRow.Size = UDim2.new(1, 0, 0, 44)
+sliderRow.BackgroundTransparency = 1
+sliderRow.Parent = list
+
+local fovLabel = Instance.new("TextLabel")
+fovLabel.BackgroundTransparency = 1
+fovLabel.Size = UDim2.new(1, 0, 0, 18)
+fovLabel.Font = Enum.Font.GothamMedium
+fovLabel.TextSize = 13
+fovLabel.TextColor3 = Color3.new(1, 1, 1)
+fovLabel.TextXAlignment = Enum.TextXAlignment.Left
+fovLabel.Parent = sliderRow
+
+local track = Instance.new("Frame")
+track.Position = UDim2.new(0, 0, 0, 29)
+track.Size = UDim2.new(1, 0, 0, 6)
+track.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+track.Parent = sliderRow
+Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+local fill = Instance.new("Frame")
+fill.BackgroundColor3 = Color3.new(1, 1, 1)
+fill.Parent = track
+Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+local knob = Instance.new("Frame")
+knob.AnchorPoint = Vector2.new(0.5, 0.5)
+knob.Size = UDim2.fromOffset(16, 16)
+knob.BackgroundColor3 = Color3.new(1, 1, 1)
+knob.ZIndex = 2
+knob.Parent = track
+Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+local knobStroke = Instance.new("UIStroke")
+knobStroke.Color = Color3.new(0, 0, 0)
+knobStroke.Thickness = 2
+knobStroke.Parent = knob
+
+-- área de toque maior que a barra fina
+local hit = Instance.new("TextButton")
+hit.BackgroundTransparency = 1
+hit.Text = ""
+hit.Position = UDim2.new(0, 0, 0, 18)
+hit.Size = UDim2.new(1, 0, 0, 26)
+hit.ZIndex = 3
+hit.Parent = sliderRow
+
+local function setFov(value)
+	value = math.clamp(math.floor(value + 0.5), FOV_MIN, FOV_MAX)
+	Settings.FOV = value
+	local a = (value - FOV_MIN) / (FOV_MAX - FOV_MIN)
+	fill.Size = UDim2.new(a, 0, 1, 0)
+	knob.Position = UDim2.new(a, 0, 0.5, 0)
+	fovLabel.Text = "Tamanho do FOV:  " .. value
+	refreshFov()
+end
+
+local function fovFromX(x)
+	local a = math.clamp((x - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+	setFov(FOV_MIN + a * (FOV_MAX - FOV_MIN))
+end
+
+local sliding = false
+hit.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		sliding = true
+		fovFromX(input.Position.X)
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then sliding = false end
+		end)
+	end
+end)
+UIS.InputChanged:Connect(function(input)
+	if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch) then
+		fovFromX(input.Position.X)
+	end
+end)
+
+setFov(Settings.FOV)
+
+---------------------------------------------------------------------
+-- RODAPÉ: créditos (criador à esquerda, você à direita)
+---------------------------------------------------------------------
+local footer = Instance.new("Frame")
+footer.Name = "Footer"
+footer.Position = UDim2.fromOffset(12, 334)
+footer.Size = UDim2.new(1, -24, 0, 52)
+footer.BackgroundTransparency = 1
+footer.Parent = main
+
+local function loadAvatar(userId, imageLabel)
+	task.spawn(function()
+		local ok, img = pcall(function()
+			return Players:GetUserThumbnailAsync(
+				userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100
+			)
+		end)
+		if ok then imageLabel.Image = img end
+	end)
+end
+
+-- Cartão com avatar redondo + nick + linha de baixo
+local function makeProfileCard(rightSide, userId, nameText, subText)
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(0.5, -4, 1, 0)
+	card.AnchorPoint = Vector2.new(rightSide and 1 or 0, 0)
+	card.Position = UDim2.new(rightSide and 1 or 0, 0, 0, 0)
+	card.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+	card.Parent = footer
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
+	addBorder(card, 1.5)
+
+	local avatar = Instance.new("ImageLabel")
+	avatar.Size = UDim2.fromOffset(36, 36)
+	avatar.Position = UDim2.new(0, 8, 0.5, -18)
+	avatar.BackgroundColor3 = Color3.new(0, 0, 0)
+	avatar.Parent = card
+	Instance.new("UICorner", avatar).CornerRadius = UDim.new(1, 0)
+	addBorder(avatar, 2)
+	loadAvatar(userId, avatar)
+
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Position = UDim2.fromOffset(50, 8)
+	nameLabel.Size = UDim2.new(1, -56, 0, 18)
+	nameLabel.Font = Enum.Font.GothamBold
+	nameLabel.TextSize = 13
+	nameLabel.TextColor3 = Color3.new(1, 1, 1)
+	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+	nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	nameLabel.Text = nameText
+	nameLabel.Parent = card
+
+	local subLabel = Instance.new("TextLabel")
+	subLabel.BackgroundTransparency = 1
+	subLabel.Position = UDim2.fromOffset(50, 26)
+	subLabel.Size = UDim2.new(1, -56, 0, 16)
+	subLabel.Font = Enum.Font.Gotham
+	subLabel.TextSize = 12
+	subLabel.TextColor3 = Color3.fromRGB(190, 190, 190)
+	subLabel.TextXAlignment = Enum.TextXAlignment.Left
+	subLabel.Text = subText
+	subLabel.Parent = card
+
+	return nameLabel, subLabel, avatar
+end
+
+-- Esquerda: criador (nick buscado automaticamente pelo ID)
+local ownerName = makeProfileCard(false, OWNER_ID, "...", "Criador")
+task.spawn(function()
+	local ok, name = pcall(function()
+		return Players:GetNameFromUserIdAsync(OWNER_ID)
+	end)
+	if ok then ownerName.Text = name end
+end)
+
+-- Direita: você
+local myName, _, myAvatar = makeProfileCard(true, player.UserId, player.Name, "Você")
+
+-- Atualiza hora, FPS e ms do HUD a cada segundo
+local frames, lastFps, lastMs = 0, 0, 0
+local function updateHud()
+	local timeText = Settings.Stream and "???" or os.date("%H:%M:%S")
+	clock.Text = string.format("%s  |  %d FPS  |  %d ms", timeText, lastFps, lastMs)
+end
+RunService.RenderStepped:Connect(function()
+	frames += 1
+end)
+task.spawn(function()
+	while true do
+		task.wait(1)
+		lastFps = frames
+		frames = 0
+		lastMs = math.floor(player:GetNetworkPing() * 1000 + 0.5)
+		updateHud()
+	end
+end)
+
+---------------------------------------------------------------------
+-- STREAM MODE: troca nick / DisplayName / ID por ??? e deixa o avatar preto
+-- (só no seu cliente; desativar volta tudo ao normal)
+---------------------------------------------------------------------
+local StarterGui = game:GetService("StarterGui")
+local TextChatService = game:GetService("TextChatService")
+local MASK = "???"
+
+-- Botão logo abaixo do timer, do mesmo tamanho
+local streamBtn = Instance.new("TextButton")
+streamBtn.Name = "StreamMode"
+streamBtn.Position = UDim2.new(0, 8, 0, 32)
+streamBtn.Size = UDim2.fromOffset(170, 20)
+streamBtn.BackgroundColor3 = Color3.new(0, 0, 0)
+streamBtn.Font = Enum.Font.GothamMedium
+streamBtn.TextSize = 11
+streamBtn.TextColor3 = Color3.new(1, 1, 1)
+streamBtn.Text = "Stream Mode"
+streamBtn.AutoButtonColor = false
+streamBtn.Parent = gui
+Instance.new("UICorner", streamBtn).CornerRadius = UDim.new(0, 6)
+addBorder(streamBtn, 1)
+
+local function escapePattern(s)
+	return (s:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"))
+end
+
+local function maskText(text)
+	for _, token in ipairs({ player.Name, player.DisplayName, tostring(player.UserId) }) do
+		if token ~= "" then
+			text = text:gsub(escapePattern(token), MASK)
+		end
+	end
+	return text
+end
+
+local streamConns = {}
+local textOriginals = {}   -- [textobj] = texto original
+local imageOriginals = {}  -- [imagem] = cor original
+local coreOriginals = {}
+local chatWindowOriginal
+
+-- troca textos com seu nick/ID e escurece imagens com o seu avatar
+local function maskInstance(inst)
+	if inst:IsDescendantOf(gui) or inst:IsDescendantOf(fovGui) then return end
+
+	if inst:IsA("TextLabel") or inst:IsA("TextButton") or inst:IsA("TextBox") then
+		local function apply()
+			if not Settings.Stream then return end
+			local original = inst.Text
+			local masked = maskText(original)
+			if masked ~= original then
+				textOriginals[inst] = original
+				inst.Text = masked
+			end
+		end
+		apply()
+		table.insert(streamConns, inst:GetPropertyChangedSignal("Text"):Connect(apply))
+
+	elseif inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
+		local function apply()
+			if not Settings.Stream then return end
+			if string.find(inst.Image, tostring(player.UserId), 1, true) then
+				if imageOriginals[inst] == nil then imageOriginals[inst] = inst.ImageColor3 end
+				inst.ImageColor3 = Color3.new(0, 0, 0)
+			end
+		end
+		apply()
+		table.insert(streamConns, inst:GetPropertyChangedSignal("Image"):Connect(apply))
+	end
+end
+
+local function maskTree(root)
+	for _, d in ipairs(root:GetDescendants()) do
+		maskInstance(d)
+	end
+	table.insert(streamConns, root.DescendantAdded:Connect(maskInstance))
+end
+
+-- nome em cima da cabeça do seu personagem + etiquetas dentro dele
+local function maskCharacter(char)
+	local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+	if hum and Settings.Stream then hum.DisplayName = MASK end
+	if Settings.Stream then maskTree(char) end
+end
+
+-- lista de jogadores e chat da Roblox não aceitam troca de texto: ficam escondidos
+local function setCoreHidden(hidden)
+	for _, coreType in ipairs({ Enum.CoreGuiType.PlayerList, Enum.CoreGuiType.Chat }) do
+		pcall(function()
+			if hidden then
+				coreOriginals[coreType] = StarterGui:GetCoreGuiEnabled(coreType)
+				StarterGui:SetCoreGuiEnabled(coreType, false)
+			elseif coreOriginals[coreType] ~= nil then
+				StarterGui:SetCoreGuiEnabled(coreType, coreOriginals[coreType])
+			end
+		end)
+	end
+	pcall(function()
+		local cfg = TextChatService:FindFirstChildOfClass("ChatWindowConfiguration")
+		if not cfg then return end
+		if hidden then
+			chatWindowOriginal = cfg.Enabled
+			cfg.Enabled = false
+		elseif chatWindowOriginal ~= nil then
+			cfg.Enabled = chatWindowOriginal
+		end
+	end)
+end
+
+local function setStream(on)
+	Settings.Stream = on
+
+	if on then
+		maskTree(player:WaitForChild("PlayerGui"))
+		table.insert(streamConns, player.CharacterAdded:Connect(maskCharacter))
+		if player.Character then task.spawn(maskCharacter, player.Character) end
+		setCoreHidden(true)
+		myName.Text = MASK
+		myAvatar.ImageColor3 = Color3.new(0, 0, 0)
+	else
+		for _, c in ipairs(streamConns) do c:Disconnect() end
+		table.clear(streamConns)
+
+		for inst, original in pairs(textOriginals) do
+			if inst.Parent and inst.Text == maskText(original) then
+				inst.Text = original
+			end
+		end
+		table.clear(textOriginals)
+
+		for inst, color in pairs(imageOriginals) do
+			if inst.Parent then inst.ImageColor3 = color end
+		end
+		table.clear(imageOriginals)
+
+		local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if hum then hum.DisplayName = player.DisplayName end
+
+		setCoreHidden(false)
+		myName.Text = player.Name
+		myAvatar.ImageColor3 = Color3.new(1, 1, 1)
+	end
+
+	streamBtn.Text = on and "Stream Mode: ON" or "Stream Mode"
+	streamBtn.BackgroundColor3 = on and Color3.new(1, 1, 1) or Color3.new(0, 0, 0)
+	streamBtn.TextColor3 = on and Color3.new(0, 0, 0) or Color3.new(1, 1, 1)
+	updateHud()
+end
+
+streamBtn.MouseButton1Click:Connect(function()
+	setStream(not Settings.Stream)
+end)
+
+---------------------------------------------------------------------
+-- Abrir/fechar menu com animação de subir e descer
+---------------------------------------------------------------------
+local menuOpen = false
+local currentTween
+local SLIDE = 90 -- pixels que a janela sobe/desce
+
+local function setMenu(open)
+	menuOpen = open
+	if currentTween then currentTween:Cancel() end
+
+	if open then
+		main.Position = UDim2.new(lastPos.X.Scale, lastPos.X.Offset, lastPos.Y.Scale, lastPos.Y.Offset + SLIDE)
+		main.Visible = true
+		currentTween = TweenService:Create(
+			main,
+			TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+			{ Position = lastPos }
+		)
+		currentTween:Play()
+	else
+		local tween = TweenService:Create(
+			main,
+			TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+			{ Position = UDim2.new(lastPos.X.Scale, lastPos.X.Offset, 1, 40) }
+		)
+		currentTween = tween
+		tween.Completed:Connect(function(state)
+			if state == Enum.PlaybackState.Completed and not menuOpen then
+				main.Visible = false
+			end
+		end)
+		tween:Play()
+	end
+
+	-- botão do canto inverte preto <-> branco
+	TweenService:Create(toggleBtn, TweenInfo.new(0.25, Enum.EasingStyle.Quad), {
+		BackgroundColor3 = open and Color3.new(1, 1, 1) or Color3.new(0, 0, 0),
+		TextColor3 = open and Color3.new(0, 0, 0) or Color3.new(1, 1, 1),
+	}):Play()
+end
+
+-- Botão arrastável: toque/clique curto abre e fecha; arrastar move o botão
+local btnDragging, btnMoved = false, false
+local btnDragStart, btnStartPos
+toggleBtn.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		btnDragging = true
+		btnMoved = false
+		btnDragStart = input.Position
+		btnStartPos = toggleBtn.Position
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then btnDragging = false end
+		end)
+	end
+end)
+UIS.InputChanged:Connect(function(input)
+	if btnDragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - btnDragStart
+		if delta.Magnitude > 6 then btnMoved = true end
+		if btnMoved then
+			toggleBtn.Position = UDim2.new(
+				btnStartPos.X.Scale, btnStartPos.X.Offset + delta.X,
+				btnStartPos.Y.Scale, btnStartPos.Y.Offset + delta.Y
+			)
+		end
+	end
+end)
+toggleBtn.Activated:Connect(function()
+	if btnMoved then
+		btnMoved = false -- foi um arraste, não um clique
+		return
+	end
+	setMenu(not menuOpen)
+end)
+
+---------------------------------------------------------------------
+-- TELA DE CARREGAMENTO: SINISTER AIM (tempo sorteado, só porcentagem)
+---------------------------------------------------------------------
+local function startLoading()
+	local LOAD_TIME = Random.new():NextInteger(5, 30) -- sorteado a cada início (máx. 30 s)
+
+	local loadGui = Instance.new("ScreenGui")
+	loadGui.Name = "SinisterAimLoader"
+	loadGui.ResetOnSpawn = false
+	loadGui.IgnoreGuiInset = true
+	loadGui.DisplayOrder = 100
+	loadGui.Parent = player:WaitForChild("PlayerGui")
+
+	-- GUI preta com metade da tela e borda preto/branco animada
+	local box = Instance.new("Frame")
+	box.AnchorPoint = Vector2.new(0.5, 0.5)
+	box.Position = UDim2.fromScale(0.5, 0.5)
+	box.Size = UDim2.fromScale(0.5, 0.5)
+	box.BackgroundColor3 = Color3.new(0, 0, 0)
+	box.Parent = loadGui
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 18)
+	addBorder(box, 4)
+	local boxScale = Instance.new("UIScale")
+	boxScale.Scale = 0.6
+	boxScale.Parent = box
+
+	-- Nome grande com contorno preto/branco animado
+	local loadTitle = Instance.new("TextLabel")
+	loadTitle.AnchorPoint = Vector2.new(0.5, 0.5)
+	loadTitle.Position = UDim2.fromScale(0.5, 0.3)
+	loadTitle.Size = UDim2.fromScale(0.9, 0.3)
+	loadTitle.BackgroundTransparency = 1
+	loadTitle.Font = Enum.Font.GothamBlack
+	loadTitle.Text = "SINISTER AIM"
+	loadTitle.TextColor3 = Color3.new(1, 1, 1)
+	loadTitle.TextScaled = true
+	loadTitle.Parent = box
+	local titleLimit = Instance.new("UITextSizeConstraint")
+	titleLimit.MaxTextSize = 72
+	titleLimit.Parent = loadTitle
+	addBorder(loadTitle, 2.5, Enum.ApplyStrokeMode.Contextual)
+
+	-- Porcentagem
+	local percent = Instance.new("TextLabel")
+	percent.AnchorPoint = Vector2.new(0.5, 0.5)
+	percent.Position = UDim2.fromScale(0.5, 0.62)
+	percent.Size = UDim2.fromScale(0.5, 0.12)
+	percent.BackgroundTransparency = 1
+	percent.Font = Enum.Font.GothamBold
+	percent.Text = "0%"
+	percent.TextColor3 = Color3.new(1, 1, 1)
+	percent.TextScaled = true
+	percent.Parent = box
+	local percentLimit = Instance.new("UITextSizeConstraint")
+	percentLimit.MaxTextSize = 28
+	percentLimit.Parent = percent
+
+	-- Barra de carregamento (embaixo)
+	local barTrack = Instance.new("Frame")
+	barTrack.AnchorPoint = Vector2.new(0.5, 0.5)
+	barTrack.Position = UDim2.fromScale(0.5, 0.8)
+	barTrack.Size = UDim2.new(0.7, 0, 0, 14)
+	barTrack.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
+	barTrack.Parent = box
+	Instance.new("UICorner", barTrack).CornerRadius = UDim.new(1, 0)
+	addBorder(barTrack, 1.5)
+
+	local barFill = Instance.new("Frame")
+	barFill.Size = UDim2.fromScale(0, 1)
+	barFill.BackgroundColor3 = Color3.new(1, 1, 1)
+	barFill.Parent = barTrack
+	Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
+
+	task.spawn(function()
+		-- entra com um "pop"
+		TweenService:Create(
+			boxScale,
+			TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+			{ Scale = 1 }
+		):Play()
+
+		local start = os.clock()
+		while true do
+			local alpha = math.clamp((os.clock() - start) / LOAD_TIME, 0, 1)
+			local p = TweenService:GetValue(alpha, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+			barFill.Size = UDim2.fromScale(p, 1)
+			percent.Text = math.floor(p * 100) .. "%"
+			if alpha >= 1 then break end
+			RunService.RenderStepped:Wait()
+		end
+		percent.Text = "100%"
+		task.wait(0.35)
+
+		-- a tela de carregamento diminui e some
+		local shrink = TweenService:Create(
+			boxScale,
+			TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.In),
+			{ Scale = 0.01 }
+		)
+		shrink:Play()
+		shrink.Completed:Wait()
+		loadGui:Destroy()
+
+		-- limpa as bordas animadas que já não existem
+		for i = #gradients, 1, -1 do
+			if not gradients[i]:IsDescendantOf(game) then
+				table.remove(gradients, i)
+			end
+		end
+
+		-- a GUI do Sinister Aim aparece (HUD, botão e menu subindo)
+		gui.Enabled = true
+		setMenu(true)
+	end)
+end
+
+---------------------------------------------------------------------
+-- SISTEMA DE KEY (mesmo visual da tela de carregamento)
+---------------------------------------------------------------------
+local VALID_KEY = "Sinister20Koriginal"
+
+local keyGui = Instance.new("ScreenGui")
+keyGui.Name = "SinisterAimKey"
+keyGui.ResetOnSpawn = false
+keyGui.IgnoreGuiInset = true
+keyGui.DisplayOrder = 100
+keyGui.Parent = player:WaitForChild("PlayerGui")
+
+-- GUI preta com metade da tela e borda preto/branco animada
+local keyBox = Instance.new("Frame")
+keyBox.AnchorPoint = Vector2.new(0.5, 0.5)
+keyBox.Position = UDim2.fromScale(0.5, 0.5)
+keyBox.Size = UDim2.fromScale(0.5, 0.5)
+keyBox.BackgroundColor3 = Color3.new(0, 0, 0)
+keyBox.Parent = keyGui
+Instance.new("UICorner", keyBox).CornerRadius = UDim.new(0, 18)
+addBorder(keyBox, 4)
+local keyScale = Instance.new("UIScale")
+keyScale.Scale = 0.6
+keyScale.Parent = keyBox
+
+-- Nome grande com contorno preto/branco animado
+local keyTitle = Instance.new("TextLabel")
+keyTitle.AnchorPoint = Vector2.new(0.5, 0.5)
+keyTitle.Position = UDim2.fromScale(0.5, 0.2)
+keyTitle.Size = UDim2.fromScale(0.9, 0.26)
+keyTitle.BackgroundTransparency = 1
+keyTitle.Font = Enum.Font.GothamBlack
+keyTitle.Text = "SINISTER AIM"
+keyTitle.TextColor3 = Color3.new(1, 1, 1)
+keyTitle.TextScaled = true
+keyTitle.Parent = keyBox
+local keyTitleLimit = Instance.new("UITextSizeConstraint")
+keyTitleLimit.MaxTextSize = 72
+keyTitleLimit.Parent = keyTitle
+addBorder(keyTitle, 2.5, Enum.ApplyStrokeMode.Contextual)
+
+-- Texto de instrução
+local keyHint = Instance.new("TextLabel")
+keyHint.AnchorPoint = Vector2.new(0.5, 0.5)
+keyHint.Position = UDim2.fromScale(0.5, 0.38)
+keyHint.Size = UDim2.fromScale(0.8, 0.08)
+keyHint.BackgroundTransparency = 1
+keyHint.Font = Enum.Font.GothamMedium
+keyHint.Text = "Digite a key para continuar"
+keyHint.TextColor3 = Color3.fromRGB(190, 190, 190)
+keyHint.TextScaled = true
+keyHint.Parent = keyBox
+local keyHintLimit = Instance.new("UITextSizeConstraint")
+keyHintLimit.MaxTextSize = 16
+keyHintLimit.Parent = keyHint
+
+-- Campo da key (mesma borda da barra de carregamento)
+local keyInput = Instance.new("TextBox")
+keyInput.AnchorPoint = Vector2.new(0.5, 0.5)
+keyInput.Position = UDim2.fromScale(0.5, 0.54)
+keyInput.Size = UDim2.fromScale(0.7, 0.15)
+keyInput.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
+keyInput.Font = Enum.Font.GothamMedium
+keyInput.Text = ""
+keyInput.PlaceholderText = "Sua key aqui"
+keyInput.PlaceholderColor3 = Color3.fromRGB(130, 130, 130)
+keyInput.TextColor3 = Color3.new(1, 1, 1)
+keyInput.TextScaled = true
+keyInput.ClearTextOnFocus = false
+keyInput.Parent = keyBox
+Instance.new("UICorner", keyInput).CornerRadius = UDim.new(1, 0)
+addBorder(keyInput, 1.5)
+local keyInputLimit = Instance.new("UITextSizeConstraint")
+keyInputLimit.MaxTextSize = 20
+keyInputLimit.MinTextSize = 8
+keyInputLimit.Parent = keyInput
+local keyInputPad = Instance.new("UIPadding")
+keyInputPad.PaddingLeft = UDim.new(0, 14)
+keyInputPad.PaddingRight = UDim.new(0, 14)
+keyInputPad.PaddingTop = UDim.new(0, 6)
+keyInputPad.PaddingBottom = UDim.new(0, 6)
+keyInputPad.Parent = keyInput
+
+-- Botão ENTRAR
+local keyBtn = Instance.new("TextButton")
+keyBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+keyBtn.Position = UDim2.fromScale(0.5, 0.76)
+keyBtn.Size = UDim2.fromScale(0.4, 0.14)
+keyBtn.BackgroundColor3 = Color3.new(0, 0, 0)
+keyBtn.Font = Enum.Font.GothamBold
+keyBtn.Text = "ENTRAR"
+keyBtn.TextColor3 = Color3.new(1, 1, 1)
+keyBtn.TextScaled = true
+keyBtn.AutoButtonColor = false
+keyBtn.Parent = keyBox
+Instance.new("UICorner", keyBtn).CornerRadius = UDim.new(1, 0)
+addBorder(keyBtn, 1.5)
+local keyBtnLimit = Instance.new("UITextSizeConstraint")
+keyBtnLimit.MaxTextSize = 20
+keyBtnLimit.MinTextSize = 8
+keyBtnLimit.Parent = keyBtn
+local keyBtnPad = Instance.new("UIPadding")
+keyBtnPad.PaddingTop = UDim.new(0, 6)
+keyBtnPad.PaddingBottom = UDim.new(0, 6)
+keyBtnPad.Parent = keyBtn
+
+-- Mensagem de status
+local keyStatus = Instance.new("TextLabel")
+keyStatus.AnchorPoint = Vector2.new(0.5, 0.5)
+keyStatus.Position = UDim2.fromScale(0.5, 0.91)
+keyStatus.Size = UDim2.fromScale(0.8, 0.07)
+keyStatus.BackgroundTransparency = 1
+keyStatus.Font = Enum.Font.GothamMedium
+keyStatus.Text = ""
+keyStatus.TextColor3 = Color3.new(1, 1, 1)
+keyStatus.TextScaled = true
+keyStatus.Parent = keyBox
+local keyStatusLimit = Instance.new("UITextSizeConstraint")
+keyStatusLimit.MaxTextSize = 14
+keyStatusLimit.Parent = keyStatus
+
+local keyBusy = false
+
+local function keyFail()
+	keyStatus.Text = "Key inválida"
+	-- balança a caixa
+	local base = keyBox.Position
+	for _, dx in ipairs({ 10, -10, 7, -7, 3, 0 }) do
+		keyBox.Position = UDim2.new(base.X.Scale, dx, base.Y.Scale, base.Y.Offset)
+		task.wait(0.04)
+	end
+	keyBox.Position = base
+	keyBusy = false
+end
+
+local function keySuccess()
+	keyStatus.Text = "Key válida!"
+	task.wait(0.5)
+	local shrink = TweenService:Create(
+		keyScale,
+		TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.In),
+		{ Scale = 0.01 }
+	)
+	shrink:Play()
+	shrink.Completed:Wait()
+	keyGui:Destroy()
+	startLoading() -- depois da key, vem a tela de carregamento
+end
+
+local function submitKey()
+	if keyBusy then return end
+	keyBusy = true
+	local typed = keyInput.Text:match("^%s*(.-)%s*$")
+	if typed == VALID_KEY then
+		task.spawn(keySuccess)
+	else
+		task.spawn(keyFail)
+	end
+end
+
+keyBtn.Activated:Connect(submitKey)
+keyInput.FocusLost:Connect(function(enterPressed)
+	if enterPressed then submitKey() end
+end)
+
+-- entra com um "pop"
+TweenService:Create(
+	keyScale,
+	TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+	{ Scale = 1 }
+):Play()
