@@ -20,7 +20,7 @@ local config = {
 	FOV = 250,          -- raio (em pixels) a partir do centro da tela
 	ShowFOV = true,     -- desenha o círculo do FOV na tela
 	ESP = true,         -- esqueleto visível através das paredes
-	Smoothness = 1,     -- 1 = gruda instantaneamente; menor = mais suave
+	Smoothness = 0.5,     -- 1 = gruda instantaneamente; menor = mais suave
 }
 
 local TOGGLE_KEY = Enum.KeyCode.Q          -- liga/desliga o aimbot
