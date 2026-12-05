@@ -1,0 +1,767 @@
+-- Sinister Auto Farm v3 | GUI Preto e Branco ☯️
+-- Todos os botões são toggles (liga/desliga)
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+
+local okVIM, VIM = pcall(function()
+	return game:GetService("VirtualInputManager")
+end)
+
+local player = Players.LocalPlayer
+
+-- Configurações
+local SCRIPT_NAME = "Sinister Auto Farm"
+local LOOP_DELAY = 0.1 -- delay dos loops
+local COLLECT_DELAY = 0.1 -- delay do Auto Collect Cash
+local MAX_BUY = 100 -- Auto Buy vai até aqui e volta pra 1
+local CREDITS_USER_ID = 11424445576
+local TARGET_POS = Vector3.new(-15, 3, 753)
+local LOAD_MIN, LOAD_MAX = 5, 30 -- tempo de carregamento (segundos, aleatório)
+
+local function parentGui(g)
+	local ok = pcall(function()
+		g.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+	end)
+	if not ok then
+		g.Parent = player:WaitForChild("PlayerGui")
+	end
+end
+
+----------------------------------------------------------------
+-- Bordas que alternam entre preto e branco (gradiente girando)
+----------------------------------------------------------------
+local borders = {}
+local function addBorder(obj, thickness)
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = thickness or 3
+	stroke.Color = Color3.new(1, 1, 1)
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = obj
+
+	local grad = Instance.new("UIGradient")
+	grad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.new(0, 0, 0)),
+		ColorSequenceKeypoint.new(0.25, Color3.new(1, 1, 1)),
+		ColorSequenceKeypoint.new(0.5, Color3.new(0, 0, 0)),
+		ColorSequenceKeypoint.new(0.75, Color3.new(1, 1, 1)),
+		ColorSequenceKeypoint.new(1, Color3.new(0, 0, 0)),
+	})
+	grad.Parent = stroke
+	table.insert(borders, grad)
+end
+
+RunService.RenderStepped:Connect(function()
+	local rot = (tick() * 120) % 360
+	for _, g in ipairs(borders) do
+		g.Rotation = rot
+	end
+end)
+
+----------------------------------------------------------------
+-- Tela de carregamento (fundo com blur + barra + porcentagem)
+----------------------------------------------------------------
+local loadState = { ready = false, onDone = nil }
+
+local loadGui = Instance.new("ScreenGui")
+loadGui.Name = "SinisterLoading"
+loadGui.IgnoreGuiInset = true
+loadGui.ResetOnSpawn = false
+loadGui.DisplayOrder = 1000
+loadGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+parentGui(loadGui)
+
+local okBlur, blur = pcall(function()
+	local b = Instance.new("BlurEffect")
+	b.Size = 0
+	b.Parent = Lighting
+	return b
+end)
+if not okBlur then
+	blur = nil
+end
+
+local overlay = Instance.new("Frame")
+overlay.Size = UDim2.new(1, 0, 1, 0)
+overlay.BackgroundColor3 = Color3.new(0, 0, 0)
+overlay.BackgroundTransparency = 0.45
+overlay.BorderSizePixel = 0
+overlay.Parent = loadGui
+
+local panel = Instance.new("Frame")
+panel.AnchorPoint = Vector2.new(0.5, 0.5)
+panel.Position = UDim2.new(0.5, 0, 0.5, 0)
+panel.Size = UDim2.new(0.85, 0, 0, 250)
+panel.BackgroundColor3 = Color3.new(0, 0, 0)
+panel.Parent = overlay
+Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 16)
+addBorder(panel, 4)
+
+local panelLimit = Instance.new("UISizeConstraint")
+panelLimit.MaxSize = Vector2.new(480, 250)
+panelLimit.Parent = panel
+
+local panelScale = Instance.new("UIScale")
+panelScale.Scale = 1
+panelScale.Parent = panel
+
+local loadTitle = Instance.new("TextLabel")
+loadTitle.Size = UDim2.new(1, -40, 0, 70)
+loadTitle.Position = UDim2.new(0, 20, 0, 24)
+loadTitle.BackgroundTransparency = 1
+loadTitle.Text = SCRIPT_NAME
+loadTitle.TextColor3 = Color3.new(1, 1, 1)
+loadTitle.Font = Enum.Font.GothamBlack
+loadTitle.TextScaled = true
+loadTitle.Parent = panel
+local titleLimit = Instance.new("UITextSizeConstraint")
+titleLimit.MaxTextSize = 40
+titleLimit.Parent = loadTitle
+
+local barBack = Instance.new("Frame")
+barBack.Size = UDim2.new(1, -60, 0, 16)
+barBack.Position = UDim2.new(0, 30, 0, 125)
+barBack.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+barBack.Parent = panel
+Instance.new("UICorner", barBack).CornerRadius = UDim.new(1, 0)
+addBorder(barBack, 2)
+
+local barFill = Instance.new("Frame")
+barFill.Size = UDim2.new(0, 0, 1, 0)
+barFill.BackgroundColor3 = Color3.new(1, 1, 1)
+barFill.BorderSizePixel = 0
+barFill.Parent = barBack
+Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
+
+local percent = Instance.new("TextLabel")
+percent.Size = UDim2.new(1, 0, 0, 30)
+percent.Position = UDim2.new(0, 0, 0, 155)
+percent.BackgroundTransparency = 1
+percent.Text = "0%"
+percent.TextColor3 = Color3.new(1, 1, 1)
+percent.Font = Enum.Font.GothamBold
+percent.TextSize = 22
+percent.Parent = panel
+
+local hint = Instance.new("TextLabel")
+hint.Size = UDim2.new(1, 0, 0, 20)
+hint.Position = UDim2.new(0, 0, 0, 200)
+hint.BackgroundTransparency = 1
+hint.Text = "Carregando..."
+hint.TextColor3 = Color3.fromRGB(160, 160, 160)
+hint.Font = Enum.Font.Gotham
+hint.TextSize = 14
+hint.Parent = panel
+
+task.spawn(function()
+	local duration = Random.new():NextNumber(LOAD_MIN, LOAD_MAX)
+	local t0 = tick()
+
+	if blur then
+		TweenService:Create(blur, TweenInfo.new(0.6), { Size = 28 }):Play()
+	end
+
+	while true do
+		local alpha = math.clamp((tick() - t0) / duration, 0, 1)
+		barFill.Size = UDim2.new(alpha, 0, 1, 0)
+		percent.Text = math.floor(alpha * 100) .. "%"
+		if alpha >= 1 then
+			break
+		end
+		RunService.RenderStepped:Wait()
+	end
+
+	if not loadState.ready then
+		hint.Text = "Aguardando o jogo..."
+		while not loadState.ready do
+			task.wait()
+		end
+	end
+	hint.Text = "Pronto!"
+	task.wait(0.3)
+
+	-- Animação: o carregador diminui até sumir
+	local shrink = TweenService:Create(
+		panelScale,
+		TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.In),
+		{ Scale = 0 }
+	)
+	TweenService:Create(overlay, TweenInfo.new(0.5), { BackgroundTransparency = 1 }):Play()
+	if blur then
+		TweenService:Create(blur, TweenInfo.new(0.5), { Size = 0 }):Play()
+	end
+	shrink:Play()
+	shrink.Completed:Wait()
+
+	if blur then
+		blur:Destroy()
+	end
+	loadGui:Destroy()
+
+	if loadState.onDone then
+		loadState.onDone()
+	end
+end)
+
+----------------------------------------------------------------
+-- Remotes
+----------------------------------------------------------------
+local Remotes = ReplicatedStorage:WaitForChild("common")
+	:WaitForChild("Libraries")
+	:WaitForChild("EventsModule")
+	:WaitForChild("RemoteEvents")
+
+local reRebirth = Remotes:WaitForChild("reRequestRebirth")
+local reDaily = Remotes:WaitForChild("reClaimDailyReward")
+local reJump = Remotes:WaitForChild("reOnPlayerJumped")
+local reBuy = Remotes:WaitForChild("reBuyItem")
+local reUpgrade = Remotes:WaitForChild("reUpgradeBrainrot")
+
+----------------------------------------------------------------
+-- ScreenGui principal
+----------------------------------------------------------------
+local gui = Instance.new("ScreenGui")
+gui.Name = "SinisterAutoFarm"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+parentGui(gui)
+
+-- Arrastar
+local function makeDraggable(obj)
+	local dragging, dragStart, startPos
+	obj.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = obj.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+			or input.UserInputType == Enum.UserInputType.Touch) then
+			local d = input.Position - dragStart
+			obj.Position = UDim2.new(
+				startPos.X.Scale, startPos.X.Offset + d.X,
+				startPos.Y.Scale, startPos.Y.Offset + d.Y
+			)
+		end
+	end)
+end
+
+----------------------------------------------------------------
+-- HUD: só o timer (tempo real)
+----------------------------------------------------------------
+local hud = Instance.new("Frame")
+hud.Name = "HUD"
+hud.AnchorPoint = Vector2.new(1, 0)
+hud.Position = UDim2.new(1, -10, 0, 10)
+hud.Size = UDim2.new(0, 90, 0, 26)
+hud.BackgroundColor3 = Color3.new(0, 0, 0)
+hud.Visible = false
+hud.Parent = gui
+Instance.new("UICorner", hud).CornerRadius = UDim.new(0, 8)
+addBorder(hud, 2)
+
+local hudScale = Instance.new("UIScale")
+hudScale.Scale = 0
+hudScale.Parent = hud
+
+local hudLabel = Instance.new("TextLabel")
+hudLabel.Size = UDim2.new(1, 0, 1, 0)
+hudLabel.BackgroundTransparency = 1
+hudLabel.Text = "00:00"
+hudLabel.TextColor3 = Color3.new(1, 1, 1)
+hudLabel.Font = Enum.Font.GothamBold
+hudLabel.TextSize = 13
+hudLabel.Parent = hud
+
+local startTime = tick()
+RunService.RenderStepped:Connect(function()
+	if not hud.Visible then
+		return
+	end
+	local t = math.floor(tick() - startTime)
+	local h = math.floor(t / 3600)
+	local m = math.floor((t % 3600) / 60)
+	local s = t % 60
+	if h > 0 then
+		hudLabel.Text = string.format("%d:%02d:%02d", h, m, s)
+	else
+		hudLabel.Text = string.format("%02d:%02d", m, s)
+	end
+end)
+
+----------------------------------------------------------------
+-- Botão abrir/fechar ☯️
+----------------------------------------------------------------
+local openBtn = Instance.new("TextButton")
+openBtn.Name = "OpenClose"
+openBtn.Size = UDim2.new(0, 52, 0, 52)
+openBtn.Position = UDim2.new(0, 20, 0.5, -26)
+openBtn.BackgroundColor3 = Color3.new(0, 0, 0)
+openBtn.Text = "☯️"
+openBtn.TextSize = 28
+openBtn.TextColor3 = Color3.new(1, 1, 1)
+openBtn.AutoButtonColor = false
+openBtn.Visible = false
+openBtn.Parent = gui
+Instance.new("UICorner", openBtn).CornerRadius = UDim.new(1, 0)
+addBorder(openBtn, 3)
+makeDraggable(openBtn)
+
+local openScale = Instance.new("UIScale")
+openScale.Scale = 0
+openScale.Parent = openBtn
+
+----------------------------------------------------------------
+-- Janela principal
+----------------------------------------------------------------
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.AnchorPoint = Vector2.new(0.5, 0.5)
+main.Size = UDim2.new(0, 340, 0.88, 0)
+main.Position = UDim2.new(0.5, 0, 0.5, 0)
+main.BackgroundColor3 = Color3.new(0, 0, 0)
+main.Visible = false
+main.Parent = gui
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
+addBorder(main, 3)
+makeDraggable(main)
+
+local sizeLimit = Instance.new("UISizeConstraint")
+sizeLimit.MinSize = Vector2.new(340, 320)
+sizeLimit.MaxSize = Vector2.new(340, 540)
+sizeLimit.Parent = main
+
+local mainScale = Instance.new("UIScale")
+mainScale.Scale = 0
+mainScale.Parent = main
+
+-- Título
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 40)
+title.BackgroundTransparency = 1
+title.Text = SCRIPT_NAME
+title.TextColor3 = Color3.new(1, 1, 1)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 19
+title.Parent = main
+
+-- Status
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(1, -20, 0, 24)
+status.Position = UDim2.new(0, 10, 1, -28)
+status.BackgroundTransparency = 1
+status.Text = "Pronto"
+status.TextColor3 = Color3.fromRGB(160, 160, 160)
+status.Font = Enum.Font.Gotham
+status.TextSize = 13
+status.Parent = main
+
+-- Lista (ScrollingFrame)
+local list = Instance.new("ScrollingFrame")
+list.Size = UDim2.new(1, -24, 1, -78)
+list.Position = UDim2.new(0, 12, 0, 44)
+list.BackgroundTransparency = 1
+list.BorderSizePixel = 0
+list.ScrollBarThickness = 3
+list.ScrollBarImageColor3 = Color3.new(1, 1, 1)
+list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+list.CanvasSize = UDim2.new(0, 0, 0, 0)
+list.Parent = main
+
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0, 8)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Parent = list
+
+local padding = Instance.new("UIPadding")
+padding.PaddingTop = UDim.new(0, 4)
+padding.PaddingLeft = UDim.new(0, 4)
+padding.PaddingRight = UDim.new(0, 4)
+padding.PaddingBottom = UDim.new(0, 4)
+padding.Parent = list
+
+local order = 0
+local toggleInfo = TweenInfo.new(0.2, Enum.EasingStyle.Quad)
+
+-- Criador de toggle: repete a ação enquanto estiver ativo
+-- action(isEnabled) recebe uma função que diz se o toggle ainda está ligado
+local function createToggle(text, delay, action)
+	order += 1
+
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 44)
+	row.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+	row.LayoutOrder = order
+	row.Parent = list
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, -80, 1, 0)
+	label.Position = UDim2.new(0, 12, 0, 0)
+	label.BackgroundTransparency = 1
+	label.Text = text
+	label.TextColor3 = Color3.new(1, 1, 1)
+	label.Font = Enum.Font.Gotham
+	label.TextSize = 14
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.TextTruncate = Enum.TextTruncate.AtEnd
+	label.Parent = row
+
+	local track = Instance.new("TextButton")
+	track.Size = UDim2.new(0, 52, 0, 26)
+	track.Position = UDim2.new(1, -62, 0.5, -13)
+	track.BackgroundColor3 = Color3.new(0, 0, 0)
+	track.Text = ""
+	track.AutoButtonColor = false
+	track.Parent = row
+	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+	addBorder(track, 2)
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 20, 0, 20)
+	knob.Position = UDim2.new(0, 3, 0.5, -10)
+	knob.BackgroundColor3 = Color3.fromRGB(120, 120, 120)
+	knob.Parent = track
+	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+	local enabled = false
+	local runId = 0
+
+	local function setEnabled(state)
+		enabled = state
+		runId += 1
+		local myId = runId
+
+		TweenService:Create(knob, toggleInfo, {
+			Position = state and UDim2.new(1, -23, 0.5, -10) or UDim2.new(0, 3, 0.5, -10),
+			BackgroundColor3 = state and Color3.new(1, 1, 1) or Color3.fromRGB(120, 120, 120),
+		}):Play()
+		TweenService:Create(track, toggleInfo, {
+			BackgroundColor3 = state and Color3.fromRGB(60, 60, 60) or Color3.new(0, 0, 0),
+		}):Play()
+		status.Text = text .. (state and ": ativado" or ": desativado")
+
+		if state then
+			local function isEnabled()
+				return enabled and runId == myId
+			end
+			task.spawn(function()
+				while isEnabled() do
+					pcall(action, isEnabled)
+					task.wait(delay)
+				end
+			end)
+		end
+	end
+
+	track.MouseButton1Click:Connect(function()
+		setEnabled(not enabled)
+	end)
+end
+
+----------------------------------------------------------------
+-- Funções auxiliares
+----------------------------------------------------------------
+local function isMyPlot(plot)
+	if plot.Name == tostring(player.UserId) or plot.Name == player.Name then
+		return true
+	end
+	for _, v in pairs(plot:GetAttributes()) do
+		if v == player.UserId or v == player.Name or tostring(v) == tostring(player.UserId) then
+			return true
+		end
+	end
+	for _, child in ipairs(plot:GetChildren()) do
+		if child:IsA("ValueBase") then
+			local v = child.Value
+			if v == player or v == player.UserId or v == player.Name
+				or tostring(v) == tostring(player.UserId) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function getMyPlot()
+	local plots = workspace:FindFirstChild("PlayerPlots")
+	if not plots then
+		return nil
+	end
+	for _, plot in ipairs(plots:GetChildren()) do
+		if isMyPlot(plot) then
+			return plot
+		end
+	end
+	return nil
+end
+
+local function getHRP()
+	local char = player.Character
+	return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local function pressE(model)
+	if fireproximityprompt then
+		for _, d in ipairs(model:GetDescendants()) do
+			if d:IsA("ProximityPrompt") then
+				pcall(fireproximityprompt, d)
+			end
+		end
+	end
+	if okVIM and VIM then
+		pcall(function()
+			VIM:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+			task.wait(0.05)
+			VIM:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+		end)
+	end
+end
+
+----------------------------------------------------------------
+-- Toggles
+----------------------------------------------------------------
+
+-- 1) Auto Rebirth
+createToggle("Auto Rebirth", LOOP_DELAY, function()
+	reRebirth:FireServer()
+end)
+
+-- 2) Auto Jump (Zone1 e Zone2)
+createToggle("Auto Jump", LOOP_DELAY, function()
+	reJump:FireServer("Zone1", 0, false, false)
+	reJump:FireServer("Zone2", 0, false, false)
+end)
+
+-- 3) Auto Daily (1 até 7)
+createToggle("Auto Daily (1-7)", LOOP_DELAY, function()
+	for day = 1, 7 do
+		reDaily:FireServer(day)
+	end
+end)
+
+-- 4) Auto Buy (2 até 100, depois volta pra 1)
+local nextItem = 2
+createToggle("Auto Buy", LOOP_DELAY, function()
+	local id = nextItem
+	nextItem = (id >= MAX_BUY) and 1 or (id + 1)
+	reBuy:FireServer(tostring(id))
+end)
+
+-- 5) Auto Collect Cash (ButtonCollider a cada 0.1s)
+createToggle("Auto Collect Cash", COLLECT_DELAY, function()
+	local hrp = getHRP()
+	local plot = getMyPlot()
+	if not hrp or not plot then
+		return
+	end
+
+	for _, slot in ipairs(plot:GetDescendants()) do
+		if slot.Name == "BrainrotSlot" then
+			for _, part in ipairs(slot:GetDescendants()) do
+				if part.Name == "ButtonCollider" and part:IsA("BasePart") then
+					part.CFrame = hrp.CFrame
+					if firetouchinterest then
+						pcall(function()
+							firetouchinterest(hrp, part, 0)
+							firetouchinterest(hrp, part, 1)
+						end)
+					end
+				end
+			end
+		end
+	end
+end)
+
+-- 6) Auto Brainrot: teleporta em cada model de WorldBrainrots, aperta E
+--    e volta para a posição -15, 3, 753
+createToggle("Auto Brainrot (TP + E)", LOOP_DELAY, function(isEnabled)
+	local folder = workspace:FindFirstChild("WorldBrainrots")
+	if not folder then
+		return
+	end
+
+	for _, model in ipairs(folder:GetChildren()) do
+		if not isEnabled() then
+			break
+		end
+		local hrp = getHRP()
+		if not hrp then
+			break
+		end
+
+		if model:IsA("Model") then
+			hrp.CFrame = model:GetPivot()
+			task.wait(0.1)
+			pressE(model)
+			task.wait(0.1)
+
+			hrp = getHRP()
+			if hrp then
+				hrp.CFrame = CFrame.new(TARGET_POS)
+			end
+			task.wait(0.1)
+		end
+	end
+end)
+
+-- 7) Auto Upgrade: models com nome só de números dentro da PlayerZone do meu plot
+createToggle("Auto Upgrade", LOOP_DELAY, function()
+	local plot = getMyPlot()
+	if not plot then
+		return
+	end
+
+	local zone = plot:FindFirstChild("PlayerZone", true) or plot
+	for _, obj in ipairs(zone:GetDescendants()) do
+		if obj:IsA("Model") and obj.Name:match("^%d+$") then
+			reUpgrade:FireServer(obj.Name)
+		end
+	end
+end)
+
+----------------------------------------------------------------
+-- Final do ScrollingFrame: avatar do player + avatar do criador
+----------------------------------------------------------------
+local function createCard(userId, line1, line2)
+	local card = Instance.new("Frame")
+	card.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
+
+	local img = Instance.new("ImageLabel")
+	img.Size = UDim2.new(0, 34, 0, 34)
+	img.Position = UDim2.new(0, 8, 0.5, -17)
+	img.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+	img.Parent = card
+	Instance.new("UICorner", img).CornerRadius = UDim.new(1, 0)
+	addBorder(img, 2)
+
+	local l1 = Instance.new("TextLabel")
+	l1.Size = UDim2.new(1, -54, 0, 20)
+	l1.Position = UDim2.new(0, 48, 0, 8)
+	l1.BackgroundTransparency = 1
+	l1.Text = line1
+	l1.TextColor3 = Color3.new(1, 1, 1)
+	l1.Font = Enum.Font.GothamBold
+	l1.TextSize = 13
+	l1.TextXAlignment = Enum.TextXAlignment.Left
+	l1.TextTruncate = Enum.TextTruncate.AtEnd
+	l1.Parent = card
+
+	local l2 = Instance.new("TextLabel")
+	l2.Size = UDim2.new(1, -54, 0, 14)
+	l2.Position = UDim2.new(0, 48, 0, 28)
+	l2.BackgroundTransparency = 1
+	l2.Text = line2
+	l2.TextColor3 = Color3.fromRGB(160, 160, 160)
+	l2.Font = Enum.Font.Gotham
+	l2.TextSize = 11
+	l2.TextXAlignment = Enum.TextXAlignment.Left
+	l2.TextTruncate = Enum.TextTruncate.AtEnd
+	l2.Parent = card
+
+	task.spawn(function()
+		local okT, thumb = pcall(function()
+			return Players:GetUserThumbnailAsync(
+				userId,
+				Enum.ThumbnailType.HeadShot,
+				Enum.ThumbnailSize.Size100x100
+			)
+		end)
+		if okT and thumb then
+			img.Image = thumb
+		end
+	end)
+
+	return card, l1, l2
+end
+
+local infoRow = Instance.new("Frame")
+infoRow.Size = UDim2.new(1, 0, 0, 52)
+infoRow.BackgroundTransparency = 1
+infoRow.LayoutOrder = 1000 -- sempre por último
+infoRow.Parent = list
+
+local playerCard = createCard(player.UserId, player.DisplayName, "@" .. player.Name)
+playerCard.Size = UDim2.new(0.5, -4, 1, 0)
+playerCard.Position = UDim2.new(0, 0, 0, 0)
+playerCard.Parent = infoRow
+
+local creatorCard, creatorName = createCard(CREDITS_USER_ID, "Carregando...", "Criador")
+creatorCard.Size = UDim2.new(0.5, -4, 1, 0)
+creatorCard.Position = UDim2.new(0.5, 4, 0, 0)
+creatorCard.Parent = infoRow
+
+task.spawn(function()
+	local okN, name = pcall(function()
+		return Players:GetNameFromUserIdAsync(CREDITS_USER_ID)
+	end)
+	if okN and name then
+		creatorName.Text = name
+	end
+end)
+
+----------------------------------------------------------------
+-- Abrir / fechar com animação
+----------------------------------------------------------------
+local isOpen = false
+local animating = false
+
+local function toggleMain()
+	if animating then
+		return
+	end
+	animating = true
+
+	if not isOpen then
+		isOpen = true
+		mainScale.Scale = 0
+		main.Visible = true
+		local tw = TweenService:Create(
+			mainScale,
+			TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+			{ Scale = 1 }
+		)
+		tw:Play()
+		tw.Completed:Wait()
+	else
+		isOpen = false
+		local tw = TweenService:Create(
+			mainScale,
+			TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.In),
+			{ Scale = 0 }
+		)
+		tw:Play()
+		tw.Completed:Wait()
+		main.Visible = false
+	end
+
+	animating = false
+end
+
+openBtn.MouseButton1Click:Connect(toggleMain)
+
+----------------------------------------------------------------
+-- Quando o carregamento terminar, mostra o botão ☯️ e o timer
+----------------------------------------------------------------
+loadState.onDone = function()
+	startTime = tick()
+	openBtn.Visible = true
+	hud.Visible = true
+	local info = TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	TweenService:Create(openScale, info, { Scale = 1 }):Play()
+	TweenService:Create(hudScale, info, { Scale = 1 }):Play()
+end
+loadState.ready = true
