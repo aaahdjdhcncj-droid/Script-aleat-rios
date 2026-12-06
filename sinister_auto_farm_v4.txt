@@ -17,7 +17,7 @@ local player = Players.LocalPlayer
 
 -- Configurações
 local SCRIPT_NAME = "Sinister Auto Farm"
-local SCRIPT_KEY = "SINISTER-2026" -- key fixa (troque por a que você quiser)
+local SCRIPT_KEY = "SINISTER007OFCBEST" -- key fixa (troque por a que você quiser)
 local LOOP_DELAY = 0.1 -- delay dos loops
 local COLLECT_DELAY = 0.1 -- delay do Auto Collect Cash
 local MAX_BUY = 100 -- Auto Buy vai até aqui e volta pra 1
