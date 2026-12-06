@@ -1,0 +1,780 @@
+-- LocalScript -> StarterPlayer > StarterPlayerScripts
+-- Remake da interface do Synapse: loading, home (4 cards), editor com abas + sidebar, settings.
+-- Icones agora sao DESENHADOS com Frames (nao dependem de fonte), e a GUI usa UIScale (menor).
+-- Para o Execute funcionar no Studio: ServerScriptService.LoadStringEnabled = true
+-- Remake visual. Sem afiliacao com Synapse Softworks LLC.
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UIS = game:GetService("UserInputService")
+
+local lp = Players.LocalPlayer
+local pg = lp:WaitForChild("PlayerGui")
+
+local FOOTER = "Not affiliated with Synapse Softworks LLC, this is a fan remake of their UI."
+
+local C = {
+	bg    = Color3.fromRGB(6, 6, 6),
+	panel = Color3.fromRGB(14, 14, 14),
+	card  = Color3.fromRGB(15, 15, 15),
+	line  = Color3.fromRGB(40, 40, 40),
+	text  = Color3.fromRGB(240, 240, 240),
+	sub   = Color3.fromRGB(140, 140, 145),
+	blue  = Color3.fromRGB(95, 160, 255),
+	yellow= Color3.fromRGB(240, 190, 60),
+	green = Color3.fromRGB(90, 210, 120),
+	red   = Color3.fromRGB(255, 95, 95),
+}
+
+-- guiScale = tamanho da janela (0.75 = menor). Mude aqui ou nas Settings.
+local S = { hide = true, destroy = false, fontSize = 14, guiScale = 0.75 }
+
+local old = pg:FindFirstChild("SynapseRemakeGui")
+if old then old:Destroy() end
+
+-- ========== HELPERS ==========
+local function new(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
+	return o
+end
+local function round(p, r) return new("UICorner", {CornerRadius = UDim.new(0, r or 6)}, p) end
+local function outline(p, col)
+	return new("UIStroke", {Color = col or C.line, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, p)
+end
+local function label(props, parent)
+	props.BackgroundTransparency = 1
+	props.Font = props.Font or Enum.Font.Gotham
+	props.TextColor3 = props.TextColor3 or C.text
+	props.TextSize = props.TextSize or 13
+	return new("TextLabel", props, parent)
+end
+local function btn(props, parent)
+	props.AutoButtonColor = false
+	props.BorderSizePixel = 0
+	props.Font = props.Font or Enum.Font.Gotham
+	props.TextColor3 = props.TextColor3 or C.text
+	props.TextSize = props.TextSize or 13
+	return new("TextButton", props, parent)
+end
+local function hline(parent, pos, size)
+	return new("Frame", {BackgroundColor3 = C.line, BorderSizePixel = 0, Position = pos, Size = size}, parent)
+end
+
+-- ========== ICONES DESENHADOS (sem fonte) ==========
+local function bar(p, w, h, cx, cy, rot, col)
+	return new("Frame", {Size = UDim2.new(0, w, 0, h), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, cx, 0, cy),
+		Rotation = rot or 0, BackgroundColor3 = col, BorderSizePixel = 0}, p)
+end
+local function ringF(p, d, cx, cy, th, col)
+	local f = new("Frame", {Size = UDim2.new(0, d, 0, d), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, cx, 0, cy),
+		BackgroundTransparency = 1, BorderSizePixel = 0}, p)
+	new("UICorner", {CornerRadius = UDim.new(1, 0)}, f)
+	new("UIStroke", {Color = col, Thickness = th, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, f)
+	return f
+end
+local function boxF(p, w, h, cx, cy, th, col, rot)
+	local f = new("Frame", {Size = UDim2.new(0, w, 0, h), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, cx, 0, cy),
+		Rotation = rot or 0, BackgroundTransparency = 1, BorderSizePixel = 0}, p)
+	new("UIStroke", {Color = col, Thickness = th, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, f)
+	return f
+end
+local function iconBox(p, s)
+	return new("Frame", {Size = UDim2.new(0, s, 0, s), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 1}, p)
+end
+local function recolor(c, col)
+	for _, d in ipairs(c:GetDescendants()) do
+		if d:IsA("Frame") then
+			if d.BackgroundTransparency < 1 then d.BackgroundColor3 = col end
+			local st = d:FindFirstChildOfClass("UIStroke")
+			if st then st.Color = col end
+		end
+	end
+end
+
+local Icons = {}
+function Icons.search(p, s, col)
+	local c = iconBox(p, s) local th = math.max(1.5, s / 9)
+	ringF(c, s * 0.62, s * 0.38, s * 0.38, th, col)
+	bar(c, s * 0.42, th, s * 0.8, s * 0.8, 45, col)
+	return c
+end
+function Icons.gear(p, s, col)
+	local c = iconBox(p, s)
+	ringF(c, s * 0.5, s / 2, s / 2, math.max(1.5, s * 0.15), col)
+	for k = 0, 7 do
+		local a = k * math.pi / 4
+		bar(c, math.max(2, s * 0.15), s * 0.22, s / 2 + math.cos(a) * s * 0.38, s / 2 + math.sin(a) * s * 0.38, math.deg(a) + 90, col)
+	end
+	return c
+end
+function Icons.play(p, s, col)
+	local c = iconBox(p, s)
+	local n = 6 local w = s * 0.13
+	for i = 1, n do
+		local h = s * 0.76 * (1 - (i - 1) / n)
+		new("Frame", {Size = UDim2.new(0, w + 0.6, 0, h), AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, s * 0.18 + (i - 1) * w, 0, s / 2), BackgroundColor3 = col, BorderSizePixel = 0}, c)
+	end
+	return c
+end
+function Icons.eraser(p, s, col)
+	local c = iconBox(p, s) local th = math.max(1.5, s / 10)
+	boxF(c, s * 0.7, s * 0.4, s / 2, s * 0.44, th, col, -35)
+	bar(c, s * 0.82, th, s / 2, s * 0.9, 0, col)
+	return c
+end
+function Icons.save(p, s, col)
+	local c = iconBox(p, s) local th = math.max(1.5, s / 10)
+	boxF(c, s * 0.72, s * 0.72, s / 2, s / 2, th, col)
+	bar(c, s * 0.34, s * 0.18, s / 2, s * 0.3, 0, col)
+	boxF(c, s * 0.34, s * 0.2, s / 2, s * 0.7, th * 0.8, col)
+	return c
+end
+function Icons.sidebar(p, s, col)
+	local c = iconBox(p, s) local th = math.max(1.5, s / 10)
+	boxF(c, s * 0.86, s * 0.64, s / 2, s / 2, th, col)
+	bar(c, th, s * 0.64, s * 0.68, s / 2, 0, col)
+	return c
+end
+function Icons.plus(p, s, col)
+	local c = iconBox(p, s) local th = math.max(1.5, s / 8)
+	bar(c, s, th, s / 2, s / 2, 0, col)
+	bar(c, th, s, s / 2, s / 2, 0, col)
+	return c
+end
+function Icons.close(p, s, col)
+	local c = iconBox(p, s) local th = math.max(1.5, s / 8)
+	bar(c, s * 1.15, th, s / 2, s / 2, 45, col)
+	bar(c, s * 1.15, th, s / 2, s / 2, -45, col)
+	return c
+end
+function Icons.minus(p, s, col)
+	local c = iconBox(p, s)
+	bar(c, s, math.max(1.5, s / 8), s / 2, s / 2, 0, col)
+	return c
+end
+function Icons.square(p, s, col)
+	local c = iconBox(p, s)
+	boxF(c, s * 0.9, s * 0.9, s / 2, s / 2, math.max(1.5, s / 9), col)
+	return c
+end
+function Icons.ring(p, s, col)
+	local c = iconBox(p, s)
+	ringF(c, s * 0.8, s / 2, s / 2, math.max(1.5, s / 9), col)
+	return c
+end
+function Icons.dot(p, s, col)
+	local c = iconBox(p, s)
+	local f = new("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = col, BorderSizePixel = 0}, c)
+	new("UICorner", {CornerRadius = UDim.new(1, 0)}, f)
+	return c
+end
+
+local gui = new("ScreenGui", {
+	Name = "SynapseRemakeGui", ResetOnSpawn = false, IgnoreGuiInset = true,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+}, pg)
+
+-- ========== JANELA ==========
+local main = new("Frame", {
+	Size = UDim2.new(0, 640, 0, 350), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
+	BackgroundColor3 = C.bg, BorderSizePixel = 0, ClipsDescendants = true,
+}, gui)
+round(main, 8) outline(main)
+local uiScale = new("UIScale", {Scale = S.guiScale}, main)
+
+-- barra de titulo
+local titleBar = new("Frame", {Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = C.bg, BorderSizePixel = 0}, main)
+hline(titleBar, UDim2.new(0, 0, 1, -1), UDim2.new(1, 0, 0, 1))
+
+local function logoMark(parent, pos, size)
+	local f = new("Frame", {Size = UDim2.new(0, size, 0, size), Position = pos, BackgroundTransparency = 1}, parent)
+	local cols = {Color3.fromRGB(215, 60, 60), Color3.fromRGB(80, 175, 95), Color3.fromRGB(140, 85, 210)}
+	local rots = {-18, 8, 28}
+	for i = 1, 3 do
+		new("Frame", {
+			Size = UDim2.new(0.7, 0, 0.7, 0), Position = UDim2.new(0.15 + (i - 2) * 0.12, 0, 0.15 + (i - 2) * 0.05, 0),
+			Rotation = rots[i], BackgroundColor3 = cols[i], BorderSizePixel = 0,
+		}, f)
+	end
+	return f
+end
+logoMark(titleBar, UDim2.new(0, 8, 0.5, -9), 18)
+label({Size = UDim2.new(0, 100, 1, 0), Position = UDim2.new(0, 30, 0, 0), Text = "SYNAPSE",
+	Font = Enum.Font.GothamBlack, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Left}, titleBar)
+
+-- navegacao central
+local navHolder = new("Frame", {
+	Size = UDim2.new(0, 160, 0, 26), AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 1,
+}, titleBar)
+new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6),
+	HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center,
+	SortOrder = Enum.SortOrder.LayoutOrder}, navHolder)
+
+local navBtns, navIcons, pages = {}, {}, {}
+local function navButton(key, text, order)
+	local b = btn({Size = UDim2.new(0, 34, 0, 26), BackgroundColor3 = Color3.fromRGB(34, 34, 34),
+		BackgroundTransparency = 1, Text = text, TextSize = 12, Font = Enum.Font.GothamBold,
+		TextColor3 = C.sub, LayoutOrder = order}, navHolder)
+	round(b, 5)
+	navBtns[key] = b
+	return b
+end
+navButton("home", ">_", 1)
+navButton("editor", "</>", 2)
+navButton("hub", "{ }", 3)
+local setNav = navButton("settings", "", 4)
+navIcons.settings = Icons.gear(setNav, 15, C.sub)
+
+local function showPage(name)
+	for k, p in pairs(pages) do p.Visible = (k == name) end
+	for k, b in pairs(navBtns) do
+		b.BackgroundTransparency = (k == name) and 0 or 1
+		local col = (k == name) and C.text or C.sub
+		b.TextColor3 = col
+		if navIcons[k] then recolor(navIcons[k], col) end
+	end
+end
+
+-- controles da janela
+local function winBtn(x)
+	return btn({Size = UDim2.new(0, 30, 1, 0), Position = UDim2.new(1, x, 0, 0), BackgroundTransparency = 1, Text = ""}, titleBar)
+end
+local minBtn = winBtn(-92)
+local maxBtn = winBtn(-62)
+local closeBtn = winBtn(-32)
+Icons.minus(minBtn, 11, C.text)
+Icons.square(maxBtn, 11, C.text)
+Icons.close(closeBtn, 10, C.text)
+
+-- arrastar
+do
+	local dragging, startInput, startPos
+	titleBar.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging, startInput, startPos = true, i.Position, main.Position
+		end
+	end)
+	UIS.InputChanged:Connect(function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			local d = i.Position - startInput
+			main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+		end
+	end)
+	UIS.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+
+local function makePage(name)
+	local p = new("Frame", {Size = UDim2.new(1, 0, 1, -34), Position = UDim2.new(0, 0, 0, 34),
+		BackgroundTransparency = 1, Visible = false}, main)
+	pages[name] = p
+	return p
+end
+
+-- ========== PAGINA: HOME (4 cards) ==========
+local home = makePage("home")
+local grid = new("Frame", {Size = UDim2.new(0.82, 0, 0.62, 0), AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 0.47, 0), BackgroundTransparency = 1}, home)
+new("UIGridLayout", {CellSize = UDim2.new(0.5, -7, 0.5, -7), CellPadding = UDim2.new(0, 14, 0, 14),
+	SortOrder = Enum.SortOrder.LayoutOrder}, grid)
+
+local homeNote = label({Size = UDim2.new(1, 0, 0, 18), Position = UDim2.new(0, 0, 1, -26),
+	Text = "", TextSize = 12, TextColor3 = C.sub}, home)
+
+local FADE = Color3.fromRGB(38, 38, 38)
+local function card(title, sub, drawIcon, order, onClick)
+	local b = btn({BackgroundColor3 = C.card, Text = "", LayoutOrder = order, ClipsDescendants = true}, grid)
+	round(b, 10)
+	local st = outline(b)
+	local ic = new("Frame", {Size = UDim2.new(0, 90, 0, 90), AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -12, 0.5, 0), BackgroundTransparency = 1}, b)
+	drawIcon(ic)
+	label({Size = UDim2.new(1, -30, 0, 20), Position = UDim2.new(0, 18, 0.5, -22), Text = title,
+		Font = Enum.Font.GothamBold, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Left}, b)
+	label({Size = UDim2.new(1, -30, 0, 32), Position = UDim2.new(0, 18, 0.5, 0), Text = sub, TextSize = 11,
+		TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+		TextWrapped = true}, b)
+	b.MouseEnter:Connect(function() st.Color = Color3.fromRGB(110, 110, 110) b.BackgroundColor3 = Color3.fromRGB(21, 21, 21) end)
+	b.MouseLeave:Connect(function() st.Color = C.line b.BackgroundColor3 = C.card end)
+	b.MouseButton1Click:Connect(onClick)
+	return b
+end
+
+-- ========== PAGINA: EDITOR ==========
+local editor = makePage("editor")
+local SIDE_W = 172
+local TOOL_H = 34
+local TAB_H = 28
+
+local tabs = {{name = "Untitled tab", text = 'print("Synapse winning!")'}}
+local active = 1
+local untitled = 1
+local setActive, closeTab
+
+local tabBar = new("Frame", {Size = UDim2.new(1, -SIDE_W, 0, TAB_H), BackgroundColor3 = C.bg, BorderSizePixel = 0}, editor)
+hline(tabBar, UDim2.new(0, 0, 1, -1), UDim2.new(1, 0, 0, 1))
+local tabHolder = new("Frame", {Size = UDim2.new(1, -30, 1, 0), BackgroundTransparency = 1, ClipsDescendants = true}, tabBar)
+new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 2),
+	SortOrder = Enum.SortOrder.LayoutOrder}, tabHolder)
+local addTab = btn({Size = UDim2.new(0, 28, 1, 0), Position = UDim2.new(1, -28, 0, 0), BackgroundTransparency = 1, Text = ""}, tabBar)
+Icons.plus(addTab, 10, C.sub)
+
+local codeArea = new("Frame", {Size = UDim2.new(1, -SIDE_W, 1, -(TAB_H + TOOL_H)), Position = UDim2.new(0, 0, 0, TAB_H),
+	BackgroundColor3 = C.bg, BorderSizePixel = 0}, editor)
+local scroll = new("ScrollingFrame", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0,
+	ScrollBarThickness = 4, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y}, codeArea)
+
+local lineNums = label({Size = UDim2.new(0, 34, 1, 0), AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.new(0, 0, 0, 6),
+	Text = "1", Font = Enum.Font.Code, TextSize = S.fontSize, TextColor3 = Color3.fromRGB(110, 110, 115),
+	TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Top}, scroll)
+
+local box = new("TextBox", {Size = UDim2.new(1, -52, 1, 0), AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.new(0, 46, 0, 6),
+	BackgroundTransparency = 1, MultiLine = true, ClearTextOnFocus = false, TextWrapped = false,
+	TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+	Font = Enum.Font.Code, TextSize = S.fontSize, TextColor3 = C.text, Text = tabs[1].text,
+	PlaceholderText = "", BorderSizePixel = 0}, scroll)
+
+local function updateLines()
+	local n = 1
+	for _ in string.gmatch(box.Text, "\n") do n += 1 end
+	local t = {}
+	for i = 1, n do t[i] = tostring(i) end
+	lineNums.Text = table.concat(t, "\n")
+end
+box:GetPropertyChangedSignal("Text"):Connect(function()
+	tabs[active].text = box.Text
+	updateLines()
+end)
+updateLines()
+
+local function renderTabs()
+	for _, c in ipairs(tabHolder:GetChildren()) do
+		if c:IsA("TextButton") then c:Destroy() end
+	end
+	for i, t in ipairs(tabs) do
+		local isA = (i == active)
+		local b = btn({Size = UDim2.new(0, 124, 1, 0), LayoutOrder = i, BackgroundColor3 = C.panel,
+			BackgroundTransparency = isA and 0 or 1, Text = "  " .. t.name, TextXAlignment = Enum.TextXAlignment.Left,
+			TextSize = 12, TextColor3 = isA and C.text or C.sub, TextTruncate = Enum.TextTruncate.AtEnd}, tabHolder)
+		local x = btn({Size = UDim2.new(0, 20, 1, 0), Position = UDim2.new(1, -20, 0, 0), BackgroundTransparency = 1, Text = ""}, b)
+		Icons.close(x, 7, C.sub)
+		if isA then new("Frame", {Size = UDim2.new(1, 0, 0, 2), Position = UDim2.new(0, 0, 1, -2),
+			BackgroundColor3 = C.text, BorderSizePixel = 0}, b) end
+		b.MouseButton1Click:Connect(function() setActive(i) end)
+		x.MouseButton1Click:Connect(function() closeTab(i) end)
+	end
+end
+
+setActive = function(i)
+	active = i
+	box.Text = tabs[i].text
+	renderTabs()
+end
+closeTab = function(i)
+	if #tabs == 1 then
+		tabs[1] = {name = "Untitled tab", text = ""}
+		setActive(1)
+		return
+	end
+	table.remove(tabs, i)
+	setActive(math.clamp(i - 1, 1, #tabs))
+end
+local function openInTab(name, text)
+	tabs[#tabs + 1] = {name = name, text = text}
+	setActive(#tabs)
+	showPage("editor")
+end
+addTab.MouseButton1Click:Connect(function()
+	untitled += 1
+	openInTab("Untitled tab " .. untitled, "")
+end)
+renderTabs()
+
+-- sidebar
+local side = new("Frame", {Size = UDim2.new(0, SIDE_W, 1, -TOOL_H), Position = UDim2.new(1, -SIDE_W, 0, 0),
+	BackgroundColor3 = C.bg, BorderSizePixel = 0}, editor)
+hline(side, UDim2.new(0, 0, 0, 0), UDim2.new(0, 1, 1, 0))
+local sIcon = new("Frame", {Size = UDim2.new(0, 24, 0, 30), Position = UDim2.new(0, 6, 0, 0), BackgroundTransparency = 1}, side)
+Icons.search(sIcon, 12, C.sub)
+local searchBox = new("TextBox", {Size = UDim2.new(1, -40, 0, 30), Position = UDim2.new(0, 32, 0, 0), BackgroundTransparency = 1,
+	Text = "", PlaceholderText = "Search", PlaceholderColor3 = Color3.fromRGB(90, 90, 95), TextColor3 = C.text,
+	Font = Enum.Font.Gotham, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false}, side)
+hline(side, UDim2.new(0, 1, 0, 30), UDim2.new(1, -1, 0, 1))
+
+local mode = "fs"
+local fsItems = {
+	{n = "Hello", s = 'print("Hello World")'},
+	{n = "Info", s = 'print(game.PlaceId, game.Players.LocalPlayer.Name)'},
+}
+local bmItems, gistItems = {}, {}
+
+local sideList = new("ScrollingFrame", {Size = UDim2.new(1, -4, 1, -118), Position = UDim2.new(0, 4, 0, 114),
+	BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y}, side)
+new("UIListLayout", {Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder}, sideList)
+
+local refreshList
+local headers = {}
+local statusText
+local function log(msg, ok)
+	if statusText then
+		statusText.Text = msg
+		statusText.TextColor3 = (ok == false) and C.red or (ok and C.green or C.sub)
+	end
+end
+
+local function header(key, text, col, y, extraIcon, onExtra)
+	local h = btn({Size = UDim2.new(1, -6, 0, 26), Position = UDim2.new(0, 4, 0, y), BackgroundColor3 = Color3.fromRGB(22, 22, 22),
+		BackgroundTransparency = 1, Text = text, TextColor3 = col, TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = 12, Font = Enum.Font.GothamMedium}, side)
+	round(h, 5)
+	new("UIPadding", {PaddingLeft = UDim.new(0, 26)}, h)
+	local dotHolder = new("Frame", {Size = UDim2.new(0, 14, 0, 14), Position = UDim2.new(0, -20, 0.5, -7), BackgroundTransparency = 1}, h)
+	Icons.dot(dotHolder, 8, col)
+	headers[key] = h
+	h.MouseButton1Click:Connect(function() mode = key refreshList() end)
+	if extraIcon then
+		local e = btn({Size = UDim2.new(0, 24, 1, 0), Position = UDim2.new(1, -2, 0, 0), AnchorPoint = Vector2.new(1, 0),
+			BackgroundTransparency = 1, Text = ""}, h)
+		Icons[extraIcon](e, 10, C.sub)
+		e.MouseButton1Click:Connect(onExtra)
+	end
+end
+
+header("fs", "Local Filesystem", C.blue, 36)
+header("bm", "Bookmarks", C.yellow, 64, "plus", function()
+	bmItems[#bmItems + 1] = {n = tabs[active].name, s = box.Text}
+	mode = "bm" refreshList() log("Bookmark adicionado.", true)
+end)
+header("gist", "GitHub Gists", C.green, 92, "ring", function()
+	log("Gists indisponivel (somente visual).", false)
+end)
+
+refreshList = function()
+	for _, c in ipairs(sideList:GetChildren()) do
+		if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
+	end
+	for k, h in pairs(headers) do h.BackgroundTransparency = (k == mode) and 0 or 1 end
+	local src = (mode == "fs" and fsItems) or (mode == "bm" and bmItems) or gistItems
+	local q = string.lower(searchBox.Text)
+	local shown = 0
+	for _, it in ipairs(src) do
+		if q == "" or string.find(string.lower(it.n), q, 1, true) then
+			shown += 1
+			local b = btn({Size = UDim2.new(1, -6, 0, 22), BackgroundColor3 = C.panel, BackgroundTransparency = 1,
+				Text = "   " .. it.n, TextXAlignment = Enum.TextXAlignment.Left, TextSize = 12, LayoutOrder = shown}, sideList)
+			round(b, 4)
+			b.MouseEnter:Connect(function() b.BackgroundTransparency = 0 end)
+			b.MouseLeave:Connect(function() b.BackgroundTransparency = 1 end)
+			b.MouseButton1Click:Connect(function() openInTab(it.n, it.s) end)
+		end
+	end
+	if shown == 0 then
+		label({Size = UDim2.new(1, -6, 0, 22), Text = "   Empty", TextColor3 = Color3.fromRGB(90, 90, 95), TextSize = 12,
+			TextXAlignment = Enum.TextXAlignment.Left}, sideList)
+	end
+end
+searchBox:GetPropertyChangedSignal("Text"):Connect(function() refreshList() end)
+refreshList()
+
+-- toolbar inferior
+local tool = new("Frame", {Size = UDim2.new(1, -SIDE_W, 0, TOOL_H), Position = UDim2.new(0, 0, 1, -TOOL_H),
+	BackgroundColor3 = C.bg, BorderSizePixel = 0}, editor)
+hline(tool, UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 1))
+
+local function toolBtn(x, fromRight, text)
+	return btn({Size = UDim2.new(0, 28, 0, 26), Position = fromRight and UDim2.new(1, x, 0.5, -13) or UDim2.new(0, x, 0.5, -13),
+		BackgroundTransparency = 1, Text = text or "", TextColor3 = C.sub, TextSize = 13, Font = Enum.Font.GothamBold}, tool)
+end
+local sideToggle = toolBtn(6, false)
+Icons.sidebar(sideToggle, 15, C.sub)
+local numToggle = toolBtn(36, false, "#")
+local findBtn = toolBtn(66, false)
+Icons.search(findBtn, 14, C.sub)
+
+statusText = label({Size = UDim2.new(1, -330, 1, 0), Position = UDim2.new(0, 100, 0, 0), Text = "Ready.", TextSize = 11,
+	TextColor3 = C.sub, Font = Enum.Font.Code, TextXAlignment = Enum.TextXAlignment.Left,
+	TextTruncate = Enum.TextTruncate.AtEnd}, tool)
+
+local homeBtn = toolBtn(-32, true, ">_")
+local setBtn = toolBtn(-62, true)
+Icons.gear(setBtn, 15, C.sub)
+local saveBtn = toolBtn(-92, true)
+Icons.save(saveBtn, 14, C.sub)
+local clearBtn = toolBtn(-122, true)
+Icons.eraser(clearBtn, 15, C.sub)
+local runBtn = toolBtn(-152, true)
+Icons.play(runBtn, 14, C.text)
+
+runBtn.MouseButton1Click:Connect(function()
+	local fn, err = loadstring(box.Text)
+	if not fn then log("Erro: " .. tostring(err), false) return end
+	local ok, e = pcall(fn)
+	if ok then log("Executado com sucesso.", true) else log("Erro: " .. tostring(e), false) end
+end)
+clearBtn.MouseButton1Click:Connect(function() box.Text = "" log("Editor limpo.") end)
+saveBtn.MouseButton1Click:Connect(function()
+	fsItems[#fsItems + 1] = {n = tabs[active].name, s = box.Text}
+	mode = "fs" refreshList() log("Salvo em Local Filesystem.", true)
+end)
+homeBtn.MouseButton1Click:Connect(function() showPage("home") end)
+setBtn.MouseButton1Click:Connect(function() showPage("settings") end)
+
+local sideOn, numsOn = true, true
+local function layoutEditor()
+	local w = sideOn and SIDE_W or 0
+	side.Visible = sideOn
+	tabBar.Size = UDim2.new(1, -w, 0, TAB_H)
+	codeArea.Size = UDim2.new(1, -w, 1, -(TAB_H + TOOL_H))
+	tool.Size = UDim2.new(1, -w, 0, TOOL_H)
+	lineNums.Visible = numsOn
+	box.Position = UDim2.new(0, numsOn and 46 or 10, 0, 6)
+	box.Size = UDim2.new(1, numsOn and -52 or -16, 1, 0)
+end
+sideToggle.MouseButton1Click:Connect(function() sideOn = not sideOn layoutEditor() end)
+numToggle.MouseButton1Click:Connect(function() numsOn = not numsOn layoutEditor() end)
+findBtn.MouseButton1Click:Connect(function()
+	if not sideOn then sideOn = true layoutEditor() end
+	searchBox:CaptureFocus()
+end)
+
+-- ========== PAGINA: SCRIPT HUB ==========
+local hub = makePage("hub")
+local hubList = new("ScrollingFrame", {Size = UDim2.new(1, -40, 1, -24), Position = UDim2.new(0, 20, 0, 12),
+	BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y}, hub)
+new("UIListLayout", {Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder}, hubList)
+
+local hubScripts = {
+	{"Hello World", "Imprime uma mensagem no output.", 'print("Hello World")'},
+	{"Player Info", "Mostra seu nome, UserId e PlaceId.",
+		'local p=game.Players.LocalPlayer\nprint(p.Name, p.UserId, game.PlaceId)'},
+	{"FPS Counter", "Contador de FPS no canto da tela.", [=[local g=Instance.new("ScreenGui",game.Players.LocalPlayer.PlayerGui)
+local l=Instance.new("TextLabel",g)
+l.Size=UDim2.new(0,90,0,22) l.Position=UDim2.new(1,-100,0,6)
+l.BackgroundTransparency=0.4 l.TextColor3=Color3.new(1,1,1)
+game:GetService("RunService").RenderStepped:Connect(function(d) l.Text=math.floor(1/d).." FPS" end)]=]},
+	{"Reset Character", "Reinicia seu personagem.", 'game.Players.LocalPlayer.Character:BreakJoints()'},
+}
+for i, h in ipairs(hubScripts) do
+	local r = new("Frame", {Size = UDim2.new(1, -6, 0, 54), BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = i}, hubList)
+	round(r, 8) outline(r)
+	label({Size = UDim2.new(1, -110, 0, 20), Position = UDim2.new(0, 14, 0, 8), Text = h[1], Font = Enum.Font.GothamBold,
+		TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left}, r)
+	label({Size = UDim2.new(1, -110, 0, 18), Position = UDim2.new(0, 14, 0, 28), Text = h[2], TextSize = 11,
+		TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left}, r)
+	local o = btn({Size = UDim2.new(0, 70, 0, 26), Position = UDim2.new(1, -84, 0.5, -13),
+		BackgroundColor3 = Color3.fromRGB(34, 34, 34), Text = "Open", TextSize = 12}, r)
+	round(o, 5)
+	o.MouseButton1Click:Connect(function() openInTab(h[1], h[3]) end)
+end
+
+-- ========== PAGINA: SETTINGS ==========
+local settings = makePage("settings")
+local setList = new("ScrollingFrame", {Size = UDim2.new(1, -40, 1, -24), Position = UDim2.new(0, 20, 0, 12),
+	BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y}, settings)
+new("UIListLayout", {Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder}, setList)
+
+local function row(title, desc, order)
+	local r = new("Frame", {Size = UDim2.new(1, -6, 0, 50), BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = order}, setList)
+	round(r, 8) outline(r)
+	label({Size = UDim2.new(1, -140, 0, 20), Position = UDim2.new(0, 14, 0, 7), Text = title, Font = Enum.Font.GothamBold,
+		TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left}, r)
+	label({Size = UDim2.new(1, -140, 0, 16), Position = UDim2.new(0, 14, 0, 27), Text = desc, TextSize = 11, TextColor3 = C.sub,
+		TextXAlignment = Enum.TextXAlignment.Left}, r)
+	return r
+end
+local function toggle(r, get, set)
+	local b = btn({Size = UDim2.new(0, 58, 0, 26), Position = UDim2.new(1, -72, 0.5, -13), Text = "", TextSize = 12,
+		Font = Enum.Font.GothamBold}, r)
+	round(b, 13)
+	local function paint()
+		b.Text = get() and "ON" or "OFF"
+		b.BackgroundColor3 = get() and Color3.fromRGB(235, 235, 235) or Color3.fromRGB(40, 40, 40)
+		b.TextColor3 = get() and Color3.new(0, 0, 0) or C.sub
+	end
+	paint()
+	b.MouseButton1Click:Connect(function() set(not get()) paint() end)
+end
+local function stepper(r, getText, onMinus, onPlus)
+	local v = label({Size = UDim2.new(0, 40, 0, 26), Position = UDim2.new(1, -86, 0.5, -13), Text = getText(),
+		Font = Enum.Font.GothamBold, TextSize = 12}, r)
+	local m = btn({Size = UDim2.new(0, 26, 0, 26), Position = UDim2.new(1, -116, 0.5, -13),
+		BackgroundColor3 = Color3.fromRGB(34, 34, 34), Text = "-", TextSize = 16}, r)
+	local p = btn({Size = UDim2.new(0, 26, 0, 26), Position = UDim2.new(1, -40, 0.5, -13),
+		BackgroundColor3 = Color3.fromRGB(34, 34, 34), Text = "+", TextSize = 16}, r)
+	round(m, 5) round(p, 5)
+	m.MouseButton1Click:Connect(function() onMinus() v.Text = getText() end)
+	p.MouseButton1Click:Connect(function() onPlus() v.Text = getText() end)
+end
+
+-- Delta (so teste)
+local hiddenDelta = {}
+local EXTRA_NAMES = {} -- se a GUI do Delta tiver outro nome, coloque aqui. Ex: {"DeltaGui"}
+local function isDelta(g)
+	local n = string.lower(g.Name)
+	if string.find(n, "delta", 1, true) then return true end
+	for _, e in ipairs(EXTRA_NAMES) do
+		if n == string.lower(e) then return true end
+	end
+	return false
+end
+local function hideDelta()
+	local roots = {pg}
+	pcall(function() table.insert(roots, game:GetService("CoreGui")) end)
+	pcall(function() if gethui then table.insert(roots, gethui()) end end)
+	for _, root in ipairs(roots) do
+		local ok, kids = pcall(function() return root:GetChildren() end)
+		if ok then
+			for _, g in ipairs(kids) do
+				if g:IsA("ScreenGui") and g ~= gui and isDelta(g) then
+					if S.destroy then
+						pcall(function() g:Destroy() end)
+					else
+						pcall(function() g.Enabled = false end)
+						table.insert(hiddenDelta, g)
+					end
+				end
+			end
+		end
+	end
+end
+local function runDeltaHide(seconds)
+	task.spawn(function()
+		for _ = 1, seconds * 2 do
+			if not S.hide then return end
+			hideDelta()
+			task.wait(0.5)
+		end
+	end)
+end
+local function restoreDelta()
+	for _, g in ipairs(hiddenDelta) do pcall(function() g.Enabled = true end) end
+	hiddenDelta = {}
+end
+
+local r1 = row("Hide Delta icon", "Esconde o icone do Delta ao executar (so teste).", 1)
+toggle(r1, function() return S.hide end, function(v)
+	S.hide = v
+	if v then runDeltaHide(3) else restoreDelta() end
+end)
+local r2 = row("Destroy instead of hide", "Apaga a GUI do Delta de vez. Precisa reexecutar o Delta pra voltar.", 2)
+toggle(r2, function() return S.destroy end, function(v) S.destroy = v end)
+
+local r3 = row("Editor font size", "Tamanho da fonte do editor.", 3)
+stepper(r3, function() return tostring(S.fontSize) end,
+	function() S.fontSize = math.max(10, S.fontSize - 1) box.TextSize = S.fontSize lineNums.TextSize = S.fontSize end,
+	function() S.fontSize = math.min(24, S.fontSize + 1) box.TextSize = S.fontSize lineNums.TextSize = S.fontSize end)
+
+local r3b = row("GUI size", "Tamanho da janela (50% a 120%).", 4)
+stepper(r3b, function() return math.floor(S.guiScale * 100 + 0.5) .. "%" end,
+	function() S.guiScale = math.max(0.5, S.guiScale - 0.05) uiScale.Scale = S.guiScale end,
+	function() S.guiScale = math.min(1.2, S.guiScale + 0.05) uiScale.Scale = S.guiScale end)
+
+local r4 = row("Show Delta icon again", "Traz de volta o icone escondido (atalho: RightControl).", 5)
+local restoreBtn = btn({Size = UDim2.new(0, 70, 0, 26), Position = UDim2.new(1, -84, 0.5, -13),
+	BackgroundColor3 = Color3.fromRGB(34, 34, 34), Text = "Restore", TextSize = 12}, r4)
+round(restoreBtn, 5)
+restoreBtn.MouseButton1Click:Connect(restoreDelta)
+
+row("Toggle window", "RightShift abre e fecha a janela. No celular use o botao S.", 6)
+
+-- ========== CARDS DA HOME ==========
+card("New script", "Start a new script.", function(p) Icons.plus(p, 56, FADE) end, 1, function()
+	untitled += 1
+	openInTab("Untitled tab " .. untitled, "")
+end)
+card("Script Hub", "Browse community scripts.", function(p)
+	label({Size = UDim2.new(1, 0, 1, 0), Text = "</>", Font = Enum.Font.GothamBold, TextSize = 40, TextColor3 = FADE}, p)
+end, 2, function() showPage("hub") end)
+card("Launch Roblox", "Start a Roblox client.", function(p)
+	Icons.square(p, 66, FADE)
+	local inner = iconBox(p, 66)
+	boxF(inner, 26, 26, 33, 33, 3, FADE)
+end, 3, function()
+	local ok = pcall(function() return loadstring("return 1")() end)
+	homeNote.TextColor3 = ok and C.green or C.red
+	homeNote.Text = ok and "Client ready: loadstring disponivel." or "loadstring desativado (ative LoadStringEnabled)."
+end)
+card("Settings", "Themes, editor and client options.", function(p) Icons.gear(p, 80, FADE) end, 4, function() showPage("settings") end)
+
+for k, b in pairs(navBtns) do
+	b.MouseButton1Click:Connect(function() showPage(k) end)
+end
+
+-- ========== CONTROLES DA JANELA ==========
+local floatBtn = btn({Size = UDim2.new(0, 40, 0, 40), Position = UDim2.new(0, 10, 0.5, -20), BackgroundColor3 = C.bg,
+	Text = "S", Font = Enum.Font.GothamBlack, TextSize = 18, Visible = false}, gui)
+round(floatBtn, 20) outline(floatBtn, Color3.fromRGB(90, 90, 100))
+
+local big = false
+maxBtn.MouseButton1Click:Connect(function()
+	big = not big
+	S.guiScale = big and 1 or 0.75
+	uiScale.Scale = S.guiScale
+end)
+minBtn.MouseButton1Click:Connect(function() main.Visible = false end)
+closeBtn.MouseButton1Click:Connect(function() main.Visible = false end)
+floatBtn.MouseButton1Click:Connect(function() main.Visible = not main.Visible end)
+UIS.InputBegan:Connect(function(i, gp)
+	if gp then return end
+	if i.KeyCode == Enum.KeyCode.RightShift then main.Visible = not main.Visible end
+	if i.KeyCode == Enum.KeyCode.RightControl then restoreDelta() log("Icone do Delta restaurado.") end
+end)
+
+-- ========== TELA DE CARREGAMENTO ==========
+local loading = new("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.fromRGB(2, 2, 2),
+	BorderSizePixel = 0, ZIndex = 100}, main)
+local lx = btn({Size = UDim2.new(0, 30, 0, 30), Position = UDim2.new(1, -34, 0, 4), BackgroundTransparency = 1, Text = "",
+	ZIndex = 101}, loading)
+Icons.close(lx, 10, C.text)
+lx.MouseButton1Click:Connect(function() main.Visible = false end)
+
+local logoBox = new("Frame", {Size = UDim2.new(0, 330, 0, 64), AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 0.42, 0), BackgroundTransparency = 1, ZIndex = 101}, loading)
+local mark = logoMark(logoBox, UDim2.new(0, 0, 0.5, -26), 52)
+for _, d in ipairs(mark:GetDescendants()) do if d:IsA("Frame") then d.ZIndex = 101 end end
+local bigText = label({Size = UDim2.new(1, -50, 1, 0), Position = UDim2.new(0, 50, 0, 0), Text = "SYNAPSE",
+	Font = Enum.Font.GothamBlack, TextSize = 50, ZIndex = 101, TextXAlignment = Enum.TextXAlignment.Left,
+	TextColor3 = Color3.new(1, 1, 1)}, logoBox)
+new("UIGradient", {Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(150, 150, 155))}, bigText)
+
+label({Size = UDim2.new(1, 0, 0, 20), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.42, 44),
+	Text = "Loading...", TextSize = 13, TextColor3 = Color3.fromRGB(210, 210, 210), ZIndex = 101}, loading)
+local barBg = new("Frame", {Size = UDim2.new(0, 130, 0, 2), AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0.42, 72), BackgroundColor3 = Color3.fromRGB(45, 45, 45), BorderSizePixel = 0, ZIndex = 101}, loading)
+local bar2 = new("Frame", {Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 102}, barBg)
+label({Size = UDim2.new(1, -20, 0, 16), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -12), Text = FOOTER,
+	TextSize = 10, TextColor3 = Color3.fromRGB(110, 110, 115), ZIndex = 101}, loading)
+
+showPage("home")
+
+task.spawn(function()
+	local steps = {0.2, 0.45, 0.7, 0.9, 1}
+	for _, p in ipairs(steps) do
+		TweenService:Create(bar2, TweenInfo.new(0.55, Enum.EasingStyle.Quad), {Size = UDim2.new(p, 0, 1, 0)}):Play()
+		task.wait(0.6)
+	end
+	task.wait(0.3)
+	TweenService:Create(loading, TweenInfo.new(0.5), {BackgroundTransparency = 1}):Play()
+	for _, d in ipairs(loading:GetDescendants()) do
+		if d:IsA("TextLabel") or d:IsA("TextButton") then
+			TweenService:Create(d, TweenInfo.new(0.5), {TextTransparency = 1}):Play()
+		elseif d:IsA("Frame") then
+			TweenService:Create(d, TweenInfo.new(0.5), {BackgroundTransparency = 1}):Play()
+		end
+	end
+	task.wait(0.55)
+	loading:Destroy()
+	floatBtn.Visible = true
+	if S.hide then runDeltaHide(6) end
+end)
