@@ -1,10 +1,8 @@
-local StarterGui = game:GetService("StarterGui")
-
 StarterGui:SetCore("SendNotification", {
-    Title = "Script Trancado 🔐",
-    Text = "Script esta trancado porque esta em desenvolvimento",
-    Icon = "rbxassetid://128700532023823",
-    Duration = 25,
+    Title = "Script Trancado 🔐";
+    Text = "Script esta trancado porque esta em desenvolvimento";
+    Icon = "rbxassetid://128700532023823";
+    Duration = "25";
 })
 
 return
