@@ -1,0 +1,52 @@
+local StarterGui = game:GetService("StarterGui")
+
+StarterGui:SetCore("SendNotification", {
+    Title = "Script Trancado 🔐",
+    Text = "Script esta trancado porque esta em desenvolvimento",
+    Icon = "rbxassetid://128700532023823",
+    Duration = 25,
+})
+
+return
+local Players, UIS = game:GetService("Players"), game:GetService("UserInputService")
+local player = Players.LocalPlayer
+local gui = Instance.new("ScreenGui", player:WaitForChild("PlayerGui")); gui.ResetOnSpawn = false
+local function novo(classe, p, pai) local o = Instance.new(classe); for k, v in pairs(p) do o[k] = v end; o.Parent = pai; if classe ~= "TextLabel" then Instance.new("UICorner", o).CornerRadius = UDim.new(0, 8) end; return o end
+local function arrastar(obj, alca) local arr, moveu, ini, pos = false, false, nil, nil; alca.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then arr, moveu, ini, pos = true, false, i.Position, obj.Position; i.Changed:Connect(function() if i.UserInputState == Enum.UserInputState.End then arr = false end end) end end); UIS.InputChanged:Connect(function(i) if arr and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then local d = i.Position - ini; if d.Magnitude > 5 then moveu = true end; obj.Position = UDim2.new(pos.X.Scale, pos.X.Offset + d.X, pos.Y.Scale, pos.Y.Offset + d.Y) end end); return function() return moveu end end
+
+local ativo, intervalo = false, 0.15
+local abrir = novo("TextButton", {Size = UDim2.new(0, 120, 0, 34), Position = UDim2.new(0, 20, 0, 20), BackgroundColor3 = Color3.fromRGB(45, 45, 55), BorderSizePixel = 0, Text = "☰ Auto Pulo", Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = Color3.new(1, 1, 1)}, gui)
+local painel = novo("Frame", {Size = UDim2.new(0, 230, 0, 170), Position = UDim2.new(0, 20, 0, 64), BackgroundColor3 = Color3.fromRGB(30, 30, 35), BorderSizePixel = 0}, gui)
+local cab = novo("TextLabel", {Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1, Text = "Auto Pulo  ⠿", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 20}, painel)
+local toggle = novo("TextButton", {Size = UDim2.new(0.9, 0, 0, 40), Position = UDim2.new(0.05, 0, 0, 45), BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 18, TextColor3 = Color3.new(1, 1, 1)}, painel)
+local txtInt = novo("TextLabel", {Size = UDim2.new(0.5, 0, 0, 30), Position = UDim2.new(0.25, 0, 0, 100), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 16, TextColor3 = Color3.new(1, 1, 1)}, painel)
+local status = novo("TextLabel", {Size = UDim2.new(1, 0, 0, 20), Position = UDim2.new(0, 0, 1, -22), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 13, TextColor3 = Color3.fromRGB(180, 180, 180)}, painel)
+
+local function atualizar()
+	toggle.Text = ativo and "ATIVADO" or "DESATIVADO"
+	toggle.BackgroundColor3 = ativo and Color3.fromRGB(0, 170, 90) or Color3.fromRGB(190, 50, 50)
+	status.Text = ativo and "Pulando automaticamente..." or "Parado"
+	txtInt.Text = string.format("Intervalo: %.2fs", intervalo)
+end
+local function ajuste(txt, x, d)
+	local b = novo("TextButton", {Size = UDim2.new(0, 40, 0, 30), Position = UDim2.new(x, 0, 0, 100), BackgroundColor3 = Color3.fromRGB(70, 70, 80), BorderSizePixel = 0, Text = txt, Font = Enum.Font.GothamBold, TextSize = 20, TextColor3 = Color3.new(1, 1, 1)}, painel)
+	b.MouseButton1Click:Connect(function() intervalo = math.clamp(intervalo + d, 0.05, 3); atualizar() end)
+end
+ajuste("-", 0.05, -0.05); ajuste("+", 0.75, 0.05)
+toggle.MouseButton1Click:Connect(function() ativo = not ativo; atualizar() end)
+atualizar()
+
+arrastar(painel, cab)
+local moveuAbrir = arrastar(abrir, abrir)
+abrir.MouseButton1Click:Connect(function() if not moveuAbrir() then painel.Visible = not painel.Visible end end)
+
+task.spawn(function()
+	while true do
+		task.wait(intervalo)
+		local h = ativo and player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if h and h.Health > 0 then
+			local s = h:GetState()
+			if s == Enum.HumanoidStateType.Running or s == Enum.HumanoidStateType.RunningNoPhysics or s == Enum.HumanoidStateType.Landed then h:ChangeState(Enum.HumanoidStateType.Jumping) end
+		end
+	end
+end)
