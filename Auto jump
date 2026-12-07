@@ -4,8 +4,6 @@ StarterGui:SetCore("SendNotification", {
     Icon = "rbxassetid://128700532023823";
     Duration = "25";
 })
-
-return nil
 local Players, UIS = game:GetService("Players"), game:GetService("UserInputService")
 local player = Players.LocalPlayer
 local gui = Instance.new("ScreenGui", player:WaitForChild("PlayerGui")); gui.ResetOnSpawn = false
