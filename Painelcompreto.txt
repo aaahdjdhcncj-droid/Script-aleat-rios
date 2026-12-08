@@ -1,3 +1,80 @@
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+
+local DURACAO = 25
+local ICONE = ""rbxassetid://9640877765"
+local TITULO = "Script Trancado 🔐"
+local TEXTO = "Script foi bloqueado por algum motivo"
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "NotificacaoTrancado"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 999
+gui.Parent = (gethui and gethui()) or Players.LocalPlayer:WaitForChild("PlayerGui")
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 240, 0, 66)
+frame.Position = UDim2.new(1, 20, 1, -80) -- começa fora da tela
+frame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+frame.BackgroundTransparency = 0.45
+frame.BorderSizePixel = 0
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 0)
+
+local stroke = Instance.new("UIStroke", frame)
+stroke.Color = Color3.fromRGB(255, 255, 255)
+stroke.Transparency = 0.85
+stroke.Thickness = 1
+
+local icone = Instance.new("ImageLabel")
+icone.Size = UDim2.new(0, 50, 0, 50)
+icone.Position = UDim2.new(0, 8, 0.5, -25)
+icone.BackgroundTransparency = 1
+icone.Image = ICONE
+icone.ScaleType = Enum.ScaleType.Fit
+icone.Parent = frame
+
+local titulo = Instance.new("TextLabel")
+titulo.Size = UDim2.new(1, -70, 0, 18)
+titulo.Position = UDim2.new(0, 64, 0, 10)
+titulo.BackgroundTransparency = 1
+titulo.Text = TITULO
+titulo.TextColor3 = Color3.fromRGB(255, 255, 255)
+titulo.Font = Enum.Font.GothamBold
+titulo.TextSize = 13
+titulo.TextXAlignment = Enum.TextXAlignment.Left
+titulo.Parent = frame
+
+local texto = Instance.new("TextLabel")
+texto.Size = UDim2.new(1, -70, 0, 30)
+texto.Position = UDim2.new(0, 64, 0, 28)
+texto.BackgroundTransparency = 1
+texto.Text = TEXTO
+texto.TextColor3 = Color3.fromRGB(200, 200, 200)
+texto.Font = Enum.Font.Gotham
+texto.TextSize = 11
+texto.TextWrapped = true
+texto.TextXAlignment = Enum.TextXAlignment.Left
+texto.TextYAlignment = Enum.TextYAlignment.Top
+texto.Parent = frame
+
+-- entra deslizando da direita
+TweenService:Create(frame, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+    Position = UDim2.new(1, -250, 1, -80)
+}):Play()
+
+task.wait(DURACAO)
+
+-- sai deslizando
+local saida = TweenService:Create(frame, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+    Position = UDim2.new(1, 20, 1, -80)
+})
+saida:Play()
+saida.Completed:Wait()
+gui:Destroy()
+
+return -- trava o script, nada abaixo executa
 -- TK Menu | PARTE 1/3 | LocalScript em StarterPlayerScripts | Key: FFA5G
 -- Cole as partes 1, 2 e 3 em ordem, no mesmo script
 local Players, RunService, UIS, TweenService, Lighting, Stats =
