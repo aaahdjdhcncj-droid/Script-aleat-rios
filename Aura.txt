@@ -1,0 +1,311 @@
+-- Mod Dark Rain 🖤 v9
+local Players = game:GetService("Players")
+local Lighting = game:GetService("Lighting")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local LP = Players.LocalPlayer
+
+---------------------------------------------------------------- CONFIG
+local WALK_SPEED      = nil
+local FORCE_SPEED     = false   -- false = aplica só ao nascer | true = trava a speed sempre
+-- dica: WALK_SPEED = nil deixa a speed original do jogo
+local WING_MESH       = "rbxassetid://17349959976"
+local WING_SCALE      = Vector3.new(2, 2, 4)          -- o 3º número é a largura
+local WING_OFFSET     = CFrame.new(0, 0.4, 0.5)       -- posição nas costas
+local WING_ROT        = CFrame.Angles(0, math.rad(180), 0)
+local WING_TWO_COPIES = false   -- false = a mesh já tem as 2 asas (padrão) | true = 2 cópias espelhadas
+local WING_MIRROR     = "Z"     -- só TWO_COPIES
+local WING_SPREAD     = 25      -- só TWO_COPIES
+local WING_SIDE       = 1.2     -- só TWO_COPIES
+local WING_SWING      = 8       -- graus do balanço pra frente/trás
+local WING_SPEED      = 1.5     -- velocidade do balanço
+local COLOR_SPEED     = 0.5     -- troca de cor
+local PARTICLE_SIZE   = 0.5     -- tamanho das partículas dos efeitos
+local PENTA_SPIN      = 1       -- velocidade do giro do pentagrama
+local HALO_SPIN       = 1.5     -- velocidade do giro da auréola
+local CURSOR_IMAGE    = "rbxassetid://5159914132"
+local CURSOR_SIZE     = 35
+local CURSOR_SPIN     = 180     -- graus por segundo
+local BLUR_SIZE       = 5       -- blur pequeno
+
+local TAU = math.pi * 2
+local origIcon = UIS.MouseIconEnabled
+
+-- limpa versão anterior
+if getgenv and getgenv().DarkRainMod then pcall(getgenv().DarkRainMod) end
+
+local conns, objs = {}, {}
+local function track(o) table.insert(objs, o) return o end
+local function connect(sig, f) local c = sig:Connect(f) table.insert(conns, c) return c end
+if getgenv then
+    getgenv().DarkRainMod = function()
+        for _, c in ipairs(conns) do c:Disconnect() end
+        for _, o in ipairs(objs) do pcall(function() o:Destroy() end) end
+        UIS.MouseIconEnabled = true
+    end
+end
+
+---------------------------------------------------------------- AMBIENTE
+for _, v in ipairs(Lighting:GetChildren()) do
+    if v:IsA("Atmosphere") then v:Destroy() end
+end
+
+local sky = Lighting:FindFirstChildOfClass("Sky") or track(Instance.new("Sky", Lighting))
+sky.MoonTextureId = "rbxassetid://105255307277742"
+sky.MoonAngularSize = 25
+sky.StarCount = 3000
+
+local atmo = track(Instance.new("Atmosphere", Lighting))
+atmo.Density = 0.35
+atmo.Offset = 0.25
+atmo.Decay = Color3.fromRGB(120, 120, 130)
+atmo.Glare = 0
+atmo.Haze = 2
+
+local blur = track(Instance.new("BlurEffect", Lighting))
+blur.Size = BLUR_SIZE
+
+Lighting.Brightness = 2
+Lighting.Ambient = Color3.fromRGB(80, 80, 100)
+Lighting.OutdoorAmbient = Color3.fromRGB(90, 90, 110)
+Lighting.ExposureCompensation = 0.5
+Lighting.FogColor = Color3.fromRGB(110, 110, 120)
+Lighting.FogEnd = 1000
+
+---------------------------------------------------------------- CHUVA
+local rainPart = track(Instance.new("Part"))
+rainPart.Size = Vector3.new(150, 1, 150)
+rainPart.Anchored = true
+rainPart.CanCollide = false
+rainPart.CanQuery = false
+rainPart.CanTouch = false
+rainPart.Transparency = 1
+rainPart.Parent = workspace
+
+for _, cfg in ipairs({
+    {rate = 4000, size = 1.4, speed = 150},
+    {rate = 2500, size = 0.8, speed = 120},
+}) do
+    local rain = Instance.new("ParticleEmitter", rainPart)
+    rain.Rate = cfg.rate
+    rain.Lifetime = NumberRange.new(0.8, 1)
+    rain.Speed = NumberRange.new(cfg.speed - 10, cfg.speed + 10)
+    rain.EmissionDirection = Enum.NormalId.Bottom
+    rain.SpreadAngle = Vector2.new(2, 2)
+    rain.Orientation = Enum.ParticleOrientation.VelocityParallel
+    rain.Size = NumberSequence.new(cfg.size)
+    rain.Transparency = NumberSequence.new(0.2)
+    rain.LightEmission = 0.6
+    rain.Color = ColorSequence.new(Color3.fromRGB(200, 210, 255))
+end
+
+---------------------------------------------------------------- CURSOR
+local gui = track(Instance.new("ScreenGui"))
+gui.Name = "DarkRainCursor"
+gui.IgnoreGuiInset = true
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 999999
+pcall(function() gui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end)
+if not gui.Parent then gui.Parent = LP:WaitForChild("PlayerGui") end
+
+local cursor = Instance.new("ImageLabel", gui)
+cursor.BackgroundTransparency = 1
+cursor.Size = UDim2.fromOffset(CURSOR_SIZE, CURSOR_SIZE)
+cursor.AnchorPoint = Vector2.new(0.5, 0.5)
+cursor.Image = CURSOR_IMAGE
+cursor.ZIndex = 100
+
+local cursorPos = Vector2.new(0, 0)
+UIS.MouseIconEnabled = false
+
+---------------------------------------------------------------- HELPERS
+local rb, emitters, wings = {}, {}, {}
+local pentaWeld, pentaOff, haloWeld, haloOff
+
+local function neon(size, parent)
+    local p = Instance.new("Part")
+    p.Size = size
+    p.Material = Enum.Material.Neon
+    p.CanCollide = false
+    p.CanTouch = false
+    p.CanQuery = false
+    p.Massless = true
+    p.CastShadow = false
+    p.Parent = parent
+    return p
+end
+
+local function weld(p0, p1, c0)
+    local w = Instance.new("Weld")
+    w.Part0, w.Part1, w.C0 = p0, p1, c0
+    w.Parent = p1
+    return w
+end
+
+local function sparkle(parent, rate)
+    local e = Instance.new("ParticleEmitter")
+    e.Rate = rate
+    e.Lifetime = NumberRange.new(0.8, 1.5)
+    e.Speed = NumberRange.new(1, 3)
+    e.Size = NumberSequence.new(PARTICLE_SIZE, 0)
+    e.Transparency = NumberSequence.new(0.2, 1)
+    e.LightEmission = 1
+    e.Parent = parent
+    return e
+end
+
+local function line(base, a, b, w, h, char)
+    local len = (a - b).Magnitude
+    local p = neon(Vector3.new(w, h, len + w * 0.5), char)
+    weld(base, p, CFrame.lookAt((a + b) / 2, b))
+    return p
+end
+
+---------------------------------------------------------------- BUILD
+local function build(char)
+    rb, emitters, wings = {}, {}, {}
+    pentaWeld, haloWeld = nil, nil
+
+    local hrp = char:WaitForChild("HumanoidRootPart")
+    local hum = char:WaitForChild("Humanoid")
+    local head = char:WaitForChild("Head")
+    local torso
+    repeat
+        torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+        task.wait()
+    until torso or not char.Parent
+    if not torso then return end
+
+    if WALK_SPEED then hum.WalkSpeed = WALK_SPEED end
+
+    -- ASAS
+    for _, side in ipairs(WING_TWO_COPIES and {-1, 1} or {1}) do
+        local w = neon(Vector3.new(1, 1, 1), char)
+        local m = Instance.new("SpecialMesh", w)
+        m.MeshType = Enum.MeshType.FileMesh
+        m.MeshId = WING_MESH
+        local sx, sy, sz = WING_SCALE.X, WING_SCALE.Y, WING_SCALE.Z
+        if WING_TWO_COPIES then
+            if WING_MIRROR == "X" then sx = sx * side else sz = sz * side end
+        end
+        m.Scale = Vector3.new(sx, sy, sz)
+
+        local root = WING_OFFSET
+            * CFrame.Angles(0, WING_TWO_COPIES and -side * math.rad(WING_SPREAD) or 0, 0)
+            * CFrame.new(WING_TWO_COPIES and side * WING_SIDE or 0, 0, 0)
+            * WING_ROT
+        local wd = weld(torso, w, root)
+        table.insert(wings, {w = wd, root = root, side = side})
+        table.insert(rb, {w, 0})
+        table.insert(emitters, {sparkle(w, 14), 0})
+    end
+
+    -- PENTAGRAMA (fino)
+    local R = 4
+    local off = hum.RigType == Enum.HumanoidRigType.R15 and (hum.HipHeight + hrp.Size.Y / 2) or 3
+    local pBase = neon(Vector3.new(R * 2, 0.1, R * 2), char)
+    pBase.Transparency = 1
+    pentaOff = CFrame.new(0, -off + 0.15, 0)
+    pentaWeld = weld(hrp, pBase, pentaOff)
+
+    local pts = {}
+    for k = 0, 4 do
+        local a = TAU * k / 5
+        pts[k] = Vector3.new(math.sin(a) * R * 0.95, 0, -math.cos(a) * R * 0.95)
+    end
+    for k = 0, 4 do
+        local p = line(pBase, pts[k], pts[(k + 2) % 5], 0.2, 0.02, char)
+        table.insert(rb, {p, k * 0.03})
+    end
+    local N = 15
+    for k = 0, N - 1 do
+        local a1 = TAU * k / N
+        local a2 = TAU * (k + 1) / N
+        local p = line(pBase,
+            Vector3.new(math.cos(a1) * R, 0, math.sin(a1) * R),
+            Vector3.new(math.cos(a2) * R, 0, math.sin(a2) * R), 0.2, 0.02, char)
+        table.insert(rb, {p, k / N * 0.2})
+    end
+    local pe = sparkle(pBase, 35)
+    pe.EmissionDirection = Enum.NormalId.Top
+    pe.Speed = NumberRange.new(2, 4)
+    table.insert(emitters, {pe, 0})
+
+    -- AURÉOLA (fina)
+    local hb = neon(Vector3.new(0.2, 0.2, 0.2), char)
+    hb.Transparency = 1
+    haloOff = CFrame.new(0, 1.35, 0)
+    haloWeld = weld(head, hb, haloOff)
+    local hr, HN = 1.1, 10
+    for k = 0, HN - 1 do
+        local a1 = TAU * k / HN
+        local a2 = TAU * (k + 1) / HN
+        local p = line(hb,
+            Vector3.new(math.cos(a1) * hr, 0, math.sin(a1) * hr),
+            Vector3.new(math.cos(a2) * hr, 0, math.sin(a2) * hr), 0.14, 0.02, char)
+        table.insert(rb, {p, k / HN * 0.2})
+    end
+    table.insert(emitters, {sparkle(hb, 12), 0.1})
+end
+
+---------------------------------------------------------------- LOOP
+connect(RunService.Heartbeat, function()
+    local t = tick()
+    local h = (t * COLOR_SPEED) % 1
+    local ha = (t * 0.2) % 1
+
+    Lighting.ClockTime = 0
+    atmo.Color = Color3.fromHSV(ha, 0.2, 0.75)
+    Lighting.ColorShift_Top = Color3.fromHSV(ha, 0.25, 0.35)
+
+    for _, v in ipairs(rb) do
+        if v[1].Parent then v[1].Color = Color3.fromHSV((h + v[2]) % 1, 1, 1) end
+    end
+    for _, v in ipairs(emitters) do
+        v[1].Color = ColorSequence.new(Color3.fromHSV((h + v[2]) % 1, 0.8, 1))
+    end
+
+    -- asas indo pra frente e pra trás
+    local swing = math.rad(math.sin(t * WING_SPEED) * WING_SWING)
+    for _, wg in ipairs(wings) do
+        if WING_TWO_COPIES then
+            wg.w.C0 = wg.root * CFrame.Angles(0, wg.side * swing, 0)
+        else
+            wg.w.C0 = WING_OFFSET * CFrame.Angles(swing, 0, 0) * WING_ROT
+        end
+    end
+
+    -- pentagrama e auréola girando (ângulo sempre entre 0 e 360°)
+    if pentaWeld then
+        pentaWeld.C0 = pentaOff * CFrame.Angles(0, (t * PENTA_SPIN) % TAU, 0)
+    end
+    if haloWeld then
+        haloWeld.C0 = haloOff * CFrame.new(0, math.sin(t * 2) * 0.06, 0)
+            * CFrame.Angles(0, (t * HALO_SPIN) % TAU, 0)
+    end
+
+    -- cursor rainbow girando
+    if UIS.TouchEnabled and not UIS.MouseEnabled then
+        cursorPos = gui.AbsoluteSize / 2          -- celular: travado no meio da tela
+    else
+        cursorPos = UIS:GetMouseLocation()        -- PC: segue o mouse
+    end
+    cursor.Position = UDim2.fromOffset(cursorPos.X, cursorPos.Y)
+    cursor.Rotation = (t * CURSOR_SPIN) % 360
+    cursor.ImageColor3 = Color3.fromHSV(h, 1, 1)
+
+    -- speed fixa (só se FORCE_SPEED = true)
+    if FORCE_SPEED and WALK_SPEED then
+        local char = LP.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum and hum.WalkSpeed ~= WALK_SPEED then hum.WalkSpeed = WALK_SPEED end
+    end
+
+    local cam = workspace.CurrentCamera
+    if cam then rainPart.CFrame = CFrame.new(cam.CFrame.Position + Vector3.new(0, 50, 0)) end
+end)
+
+connect(LP.CharacterAdded, function(c) pcall(build, c) end)
+if LP.Character then task.spawn(function() pcall(build, LP.Character) end) end
+
+-- pra desligar tudo: getgenv().DarkRainMod()
