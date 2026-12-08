@@ -1,0 +1,98 @@
+local Settings = {
+    IgnoreMe = true,
+    IgnoreOthers = true,
+    DestroyMeshes = false,
+    LowMeshes = true,
+    InvisibleImages = true,
+    DestroyImages = false,
+    NoParticles = true,
+    NoCameraEffects = true,
+    NoExplosions = true,
+    NoClothes = true,
+    LowWater = true,
+    NoShadows = true,
+    LowRendering = true,
+    LowParts = true,
+}
+
+local Players = game:GetService("Players")
+local Lighting = game:GetService("Lighting")
+local Terrain = workspace:FindFirstChildOfClass("Terrain")
+local LP = Players.LocalPlayer
+
+local function isCharacter(obj)
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p.Character and obj:IsDescendantOf(p.Character) then
+            if p == LP then return Settings.IgnoreMe end
+            return Settings.IgnoreOthers
+        end
+    end
+    return false
+end
+
+local function optimize(v)
+    if isCharacter(v) then return end
+    pcall(function()
+        if v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Smoke")
+            or v:IsA("Fire") or v:IsA("Sparkles") then
+            if Settings.NoParticles then v.Enabled = false end
+        elseif v:IsA("PostEffect") then
+            if Settings.NoCameraEffects then v.Enabled = false end
+        elseif v:IsA("Explosion") then
+            if Settings.NoExplosions then
+                v.Visible = false
+                v.BlastPressure = 1
+                v.BlastRadius = 1
+            end
+        elseif v:IsA("Clothing") or v:IsA("SurfaceAppearance") or v:IsA("BaseWrap") then
+            if Settings.NoClothes then v:Destroy() end
+        elseif v:IsA("BasePart") then
+            if Settings.LowParts then
+                v.Material = Enum.Material.Plastic
+                v.Reflectance = 0
+                v.CastShadow = false
+            end
+            if v:IsA("MeshPart") then
+                if Settings.DestroyMeshes then
+                    v:Destroy()
+                elseif Settings.LowMeshes then
+                    v.RenderFidelity = Enum.RenderFidelity.Performance
+                end
+            end
+        elseif v:IsA("SpecialMesh") and Settings.DestroyMeshes then
+            v:Destroy()
+        elseif v:IsA("Decal") or v:IsA("Texture") then
+            if Settings.DestroyImages then
+                v:Destroy()
+            elseif Settings.InvisibleImages then
+                v.Transparency = 1
+            end
+        end
+    end)
+end
+
+-- Gráficos globais
+pcall(function()
+    if Settings.NoShadows then
+        Lighting.GlobalShadows = false
+        Lighting.FogEnd = 9e9
+    end
+    if Settings.LowRendering then
+        settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+    end
+    if Settings.LowWater and Terrain then
+        Terrain.WaterWaveSize = 0
+        Terrain.WaterWaveSpeed = 0
+        Terrain.WaterReflectance = 0
+        Terrain.WaterTransparency = 0
+    end
+end)
+
+for _, v in ipairs(game:GetDescendants()) do
+    optimize(v)
+end
+
+game.DescendantAdded:Connect(function(v)
+    task.wait()
+    optimize(v)
+end)
