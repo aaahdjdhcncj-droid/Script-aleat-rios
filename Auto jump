@@ -1,7 +1,8 @@
+local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
 local DURACAO = 25
-local ICONE = "rbxassetid://128700532023823"
+local ICONE = "rbxassetid://9640877765"
 local TITULO = "Script Trancado 🔐"
 local TEXTO = "Script foi bloqueado pois esta em desenvolvimento"
 
@@ -14,7 +15,7 @@ gui.Parent = (gethui and gethui()) or Players.LocalPlayer:WaitForChild("PlayerGu
 
 local frame = Instance.new("Frame")
 frame.Size = UDim2.new(0, 240, 0, 66)
-frame.Position = UDim2.new(1, 20, 1, -80) -- começa fora da tela
+frame.Position = UDim2.new(1, 20, 1, -80)
 frame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 frame.BackgroundTransparency = 0.45
 frame.BorderSizePixel = 0
@@ -58,14 +59,12 @@ texto.TextXAlignment = Enum.TextXAlignment.Left
 texto.TextYAlignment = Enum.TextYAlignment.Top
 texto.Parent = frame
 
--- entra deslizando da direita
 TweenService:Create(frame, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
     Position = UDim2.new(1, -250, 1, -80)
 }):Play()
 
 task.wait(DURACAO)
 
--- sai deslizando
 local saida = TweenService:Create(frame, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
     Position = UDim2.new(1, 20, 1, -80)
 })
@@ -73,7 +72,7 @@ saida:Play()
 saida.Completed:Wait()
 gui:Destroy()
 
-return
+do return end
 
 local Players, UIS = game:GetService("Players"), game:GetService("UserInputService")
 local player = Players.LocalPlayer
