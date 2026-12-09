@@ -16,8 +16,8 @@ Combat = { Enabled = false, HoldToAim = false, FOV = 150, Smooth = 0.2, Part = "
 Game = { ShowFPS = false, ShowPing = false, Optimize = false, Fullbright = false, CamFOVOn = false, CamFOV = 90 },
 }
 S.Troll = { Scale = false, ScaleValue = 2, BigHead = false, Bunny = false, Fallen = false, FlingNPC = false }
-S.Cos = { Glow = false, Neon = false, Aura = false, Trail = false, Halo = false, Wings = false, Color = "Roxo" }
-local ESP, PLR, CMB, GAM, TRL, COS = S.ESP, S.Player, S.Combat, S.Game, S.Troll, S.Cos
+S.Gfx = { Bloom = false, BloomValue = 1, Sun = false, Color = false, Sat = .2, Con = .1, DoF = false, Atm = false, Shadows = false, Reflex = false, ExpOn = false, Exp = 0, TimeOn = false, Time = 14 }
+local ESP, PLR, CMB, GAM, TRL, GFX = S.ESP, S.Player, S.Combat, S.Game, S.Troll, S.Gfx
 local rgb = Color3.fromRGB
 local THEMES = {
 Roxo = rgb(150, 80, 255), Azul = rgb(0, 150, 255), Rosa = rgb(255, 80, 170),
@@ -225,7 +225,7 @@ current = n
 for k, p in pairs(pages) do p.Visible = (k == n) end
 paint()
 end
-local TABS = { "Visual", "Player", "Teleport", "Combat", "Roupas", "Troll", "Game", "Config" }
+local TABS = { "Visual", "Player", "Teleport", "Combat", "Gráficos", "Troll", "Game", "Config" }
 for i, name in ipairs(TABS) do
 local b = B(tabsBar, name, { LayoutOrder = i, TextScaled = true })
 N("UITextSizeConstraint", { MaxTextSize = 12 }, b)
@@ -295,6 +295,7 @@ end
 minus.MouseButton1Click:Connect(function() set(-step) end)
 plus.MouseButton1Click:Connect(function() set(step) end)
 set(0)
+reg(function() val.Text = fmt:format(tbl[key]) end)
 end
 local function cycle(page, text, tbl, key, opts, names, cb)
 local b = B(row(page, text, -92), "", { AnchorPoint = Vector2.new(1, .5), Position = UDim2.new(1, -5, .5, 0), Size = UDim2.fromOffset(78, 20), TextSize = 11 })
@@ -579,28 +580,79 @@ end
 local function sameTeam(e, enabled)
 return enabled and e.plr ~= nil and player.Team ~= nil and e.plr.Team == player.Team
 end
-local RS = game:GetService("ReplicatedStorage")
-local cs = pages.Roupas
-section(cs, "Visual do personagem")
-local csStatus = T(cs, "Escolha os efeitos abaixo.", 11, FR, MUTED, { Size = UDim2.new(1, -7, 0, 16), TextXAlignment = LEFT })
-local function push()
-local ev = RS:FindFirstChild("TKCosmetic")
-csStatus.Text = ev and "Aplicado — todos os jogadores veem." or "Falta o Script TKCosmeticsServer em ServerScriptService."
-if ev then ev:FireServer(COS) end
+local gx = pages["Gráficos"]
+local DEFAULT = {}
+for k, v in pairs(GFX) do DEFAULT[k] = v end
+local function rd(prop) local ok, v = pcall(function() return Lighting[prop] end) return ok and v or nil end
+local orig = {
+Exp = rd("ExposureCompensation"), Shadows = rd("GlobalShadows"), Soft = rd("ShadowSoftness"),
+Diff = rd("EnvironmentDiffuseScale"), Spec = rd("EnvironmentSpecularScale"), Time = rd("ClockTime"),
+}
+local function put(prop, v) if v ~= nil then pcall(function() Lighting[prop] = v end) end end
+local fxs, expApplied, timeApplied = {}, false, false
+local function ensure(class, name, on, props)
+local o = fxs[name]
+if on then
+if not o or not o.Parent then
+o = Instance.new(class)
+o.Name = "TK_" .. name
+o.Parent = Lighting
+fxs[name] = o
 end
-toggle(cs, "Brilho", COS, "Glow", push)
-toggle(cs, "Corpo neon", COS, "Neon", push)
-toggle(cs, "Aura (partículas)", COS, "Aura", push)
-toggle(cs, "Rastro", COS, "Trail", push)
-toggle(cs, "Auréola", COS, "Halo", push)
-toggle(cs, "Asas", COS, "Wings", push)
-cycle(cs, "Cor", COS, "Color", { "Roxo", "Azul", "Rosa", "Dourado", "Branco", "Verde" }, {}, push)
-button(cs, "Remover tudo", function()
-for _, k in ipairs({ "Glow", "Neon", "Aura", "Trail", "Halo", "Wings" }) do COS[k] = false end
+for k, v in pairs(props) do pcall(function() o[k] = v end) end
+elseif o then
+o:Destroy()
+fxs[name] = nil
+end
+end
+local function applyGfx()
+local g = GFX
+ensure("BloomEffect", "Bloom", g.Bloom, { Intensity = g.BloomValue, Size = 28, Threshold = .9 })
+ensure("SunRaysEffect", "Sun", g.Sun, { Intensity = .25, Spread = .8 })
+ensure("ColorCorrectionEffect", "Color", g.Color, { Saturation = g.Sat, Contrast = g.Con, TintColor = rgb(255, 250, 245) })
+ensure("DepthOfFieldEffect", "DoF", g.DoF, { FarIntensity = .35, NearIntensity = 0, FocusDistance = 40, InFocusRadius = 30 })
+ensure("Atmosphere", "Atm", g.Atm, { Density = .3, Offset = .25, Color = rgb(199, 215, 235), Decay = rgb(106, 112, 125), Glare = .2, Haze = 1.2 })
+put("GlobalShadows", g.Shadows or orig.Shadows)
+put("ShadowSoftness", g.Shadows and .1 or orig.Soft)
+put("EnvironmentDiffuseScale", g.Reflex and 1 or orig.Diff)
+put("EnvironmentSpecularScale", g.Reflex and 1 or orig.Spec)
+if g.ExpOn then put("ExposureCompensation", g.Exp) expApplied = true
+elseif expApplied then put("ExposureCompensation", orig.Exp) expApplied = false end
+if g.TimeOn then put("ClockTime", g.Time) timeApplied = true
+elseif timeApplied then put("ClockTime", orig.Time) timeApplied = false end
+end
+section(gx, "Presets")
+local PRESETS = {
+{ "Realista", { Bloom = true, BloomValue = .6, Sun = true, Color = true, Sat = .2, Con = .12, Atm = true, Shadows = true, Reflex = true } },
+{ "Cinematográfico", { Bloom = true, BloomValue = 1.2, Sun = true, Color = true, Sat = -.05, Con = .3, DoF = true, Atm = true, Shadows = true, Reflex = true, ExpOn = true, Exp = -.2 } },
+{ "Vibrante", { Bloom = true, BloomValue = 1, Sun = true, Color = true, Sat = .6, Con = .2, Shadows = true, Reflex = true } },
+{ "Noite", { TimeOn = true, Time = 0, Bloom = true, BloomValue = 1.5, Color = true, Sat = .1, Con = .25, Atm = true, Shadows = true, Reflex = true } },
+{ "Restaurar padrão", {} },
+}
+for _, pr in ipairs(PRESETS) do
+button(gx, pr[1], function()
+for k, v in pairs(DEFAULT) do GFX[k] = v end
+for k, v in pairs(pr[2]) do GFX[k] = v end
 paint()
-push()
+applyGfx()
 end)
-note(cs, "Os efeitos ficam no seu personagem e voltam quando você renasce. Para os outros jogadores verem, coloque o Script TKCosmeticsServer em ServerScriptService.", 64)
+end
+section(gx, "Ajustes")
+toggle(gx, "Bloom (brilho)", GFX, "Bloom", applyGfx)
+stepper(gx, "Intensidade", GFX, "BloomValue", .25, .25, 3, "%.2f", applyGfx)
+toggle(gx, "Raios de sol", GFX, "Sun", applyGfx)
+toggle(gx, "Cor e contraste", GFX, "Color", applyGfx)
+stepper(gx, "Saturação", GFX, "Sat", .05, -1, 1, "%.2f", applyGfx)
+stepper(gx, "Contraste", GFX, "Con", .05, -.5, 1, "%.2f", applyGfx)
+toggle(gx, "Profundidade de campo", GFX, "DoF", applyGfx)
+toggle(gx, "Atmosfera (neblina)", GFX, "Atm", applyGfx)
+toggle(gx, "Sombras suaves", GFX, "Shadows", applyGfx)
+toggle(gx, "Reflexos realistas", GFX, "Reflex", applyGfx)
+toggle(gx, "Exposição", GFX, "ExpOn", applyGfx)
+stepper(gx, "Valor exposição", GFX, "Exp", .25, -2, 2, "%.2f", applyGfx)
+toggle(gx, "Hora do dia", GFX, "TimeOn", applyGfx)
+stepper(gx, "Hora", GFX, "Time", 1, 0, 24, "%d", applyGfx)
+note(gx, "Usa efeitos de iluminação e pós-processamento, só na sua tela. O Roblox não permite shaders personalizados. Não combine com Fullbright ou Otimizar jogo.", 64)
 local function mkPool(make)
 local p = { items = {}, used = 0, last = 0 }
 function p.get()
